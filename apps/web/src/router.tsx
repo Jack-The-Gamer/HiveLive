@@ -1,10 +1,13 @@
-import { Compass, Library } from "lucide-react";
+import { Compass } from "lucide-react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { AppLayout } from "./components/AppLayout";
 import { GuestOnly, RequireAuth } from "./components/RouteGuards";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
+import { LibraryItemPage } from "./pages/LibraryItemPage";
+import { LibraryPage } from "./pages/LibraryPage";
 import { LoginPage } from "./pages/LoginPage";
+import { PlayerPage } from "./pages/PlayerPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -36,17 +39,9 @@ export const router = createBrowserRouter([
             ),
           },
           { path: "/search", element: <SearchPage /> },
-          {
-            path: "/library",
-            element: (
-              <ComingSoonPage
-                title="Library"
-                icon={Library}
-                phase="Phase 1"
-                description="Your permanent collection, organized into clean folders with posters, ratings and episode lists."
-              />
-            ),
-          },
+          { path: "/library", element: <LibraryPage /> },
+          { path: "/library/:id", element: <LibraryItemPage /> },
+          { path: "/watch/:fileId", element: <PlayerPage /> },
           { path: "/downloads", element: <DownloadsPage /> },
           { path: "/settings", element: <SettingsPage /> },
         ],

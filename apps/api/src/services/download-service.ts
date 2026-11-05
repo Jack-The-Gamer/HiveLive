@@ -1,3 +1,4 @@
+import type { Queue } from "bullmq";
 import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import { downloadViewInclude, toDownloadView, type DownloadClientConfig, type PrismaClient } from "@hivelive/db";
@@ -28,6 +29,8 @@ export interface DownloadServiceDeps {
   secrets: SecretBox;
   indexers: IndexerService;
   log: FastifyBaseLogger;
+  /** BullMQ organize-library queue (the worker consumes it). */
+  organizeQueue: Pick<Queue, "add">;
 }
 
 /** Turns download-client failures into a 502 whose message the user can act on. */
@@ -62,6 +65,8 @@ export class DownloadService {
       username: c.usernameEnc ? this.deps.secrets.decrypt(c.usernameEnc) : null,
       hasPassword: c.passwordEnc !== null,
       savePath: c.savePath,
+      remotePath: c.remotePath,
+      localPath: c.localPath,
     };
   }
 
@@ -79,6 +84,9 @@ export class DownloadService {
       usernameEnc: input.username ? this.deps.secrets.encrypt(input.username) : null,
       passwordEnc: this.sealedPassword(input, existing),
       savePath: input.savePath || null,
+      // A mapping only makes sense with both halves.
+      remotePath: input.remotePath && input.localPath ? input.remotePath : null,
+      localPath: input.remotePath && input.localPath ? input.localPath : null,
       isDefault: true,
     };
     const saved = existing
@@ -209,6 +217,19 @@ export class DownloadService {
     await viaClient(() => client.resume([job.clientJobId!]));
     // The worker refines this (e.g. to QUEUED) on its next sync.
     await this.deps.prisma.downloadJob.update({ where: { id }, data: { status: "DOWNLOADING" } });
+    const view = await this.view(id);
+    await this.publish({ type: "download:updated", download: view });
+    return view;
+  }
+
+  /** Re-runs organizing for a finished download, e.g. after fixing a path mapping. */
+  async organize(id: string): Promise<DownloadView> {
+    const job = await this.findOr404(id);
+    if (job.progress < 1 || !job.downloadedPath || !["SEEDING", "FAILED", "COMPLETE"].includes(job.status)) {
+      throw new HttpError(409, "NOT_FINISHED", "Only finished downloads can be organized");
+    }
+    await this.deps.prisma.downloadJob.update({ where: { id }, data: { status: "ORGANIZING", errorMessage: null } });
+    await this.deps.organizeQueue.add("organize", { downloadJobId: id }, { removeOnComplete: 100, removeOnFail: 100 });
     const view = await this.view(id);
     await this.publish({ type: "download:updated", download: view });
     return view;

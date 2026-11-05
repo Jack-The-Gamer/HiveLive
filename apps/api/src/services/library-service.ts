@@ -1,0 +1,170 @@
+import { readdir, rmdir, unlink } from "node:fs/promises";
+import { basename, dirname, relative } from "node:path";
+import type { LibraryItem, MediaFile, Prisma, PrismaClient } from "@hivelive/db";
+import {
+  playabilityOf,
+  type LibraryItemDetail,
+  type LibraryItemSummary,
+  type LibraryQuery,
+  type MediaFileView,
+  type PlaybackInfo,
+} from "@hivelive/shared";
+import { isInside } from "@hivelive/shared/node";
+import { HttpError } from "../lib/errors.js";
+
+type SummaryRow = LibraryItem & {
+  files: Pick<MediaFile, "sizeBytes" | "resolution" | "episodeId">[];
+  seasons: { _count: { episodes: number } }[];
+};
+
+const summaryInclude = {
+  files: { select: { sizeBytes: true, resolution: true, episodeId: true } },
+  seasons: { select: { _count: { select: { episodes: true } } } },
+} as const;
+
+export class LibraryService {
+  constructor(private readonly deps: { prisma: PrismaClient; mediaRoot: string }) {}
+
+  fileView(f: MediaFile): MediaFileView {
+    return {
+      id: f.id,
+      fileName: basename(f.path),
+      relativePath: relative(this.deps.mediaRoot, f.path),
+      sizeBytes: Number(f.sizeBytes),
+      container: f.container,
+      resolution: f.resolution,
+      playable: playabilityOf(f.container),
+    };
+  }
+
+  private summary(item: SummaryRow): LibraryItemSummary {
+    return {
+      id: item.id,
+      type: item.type,
+      title: item.title,
+      year: item.year,
+      posterUrl: item.posterUrl,
+      addedAt: item.addedAt.toISOString(),
+      fileCount: item.files.length,
+      episodeCount: item.seasons.reduce((n, s) => n + s._count.episodes, 0),
+      seasonCount: item.seasons.length,
+      totalBytes: item.files.reduce((n, f) => n + Number(f.sizeBytes), 0),
+      resolutions: [...new Set(item.files.flatMap((f) => (f.resolution ? [f.resolution] : [])))].sort().reverse(),
+    };
+  }
+
+  async list(query: LibraryQuery & { sort: "added" | "title" | "year" }): Promise<LibraryItemSummary[]> {
+    const orderBy: Prisma.LibraryItemOrderByWithRelationInput[] =
+      query.sort === "title"
+        ? [{ title: "asc" }]
+        : query.sort === "year"
+          ? [{ year: { sort: "desc", nulls: "last" } }, { title: "asc" }]
+          : [{ addedAt: "desc" }];
+    const items = await this.deps.prisma.libraryItem.findMany({
+      where: {
+        type: query.type,
+        title: query.q ? { contains: query.q, mode: "insensitive" } : undefined,
+        // Only titles whose files actually landed show up (blueprint §15).
+        files: { some: {} },
+      },
+      orderBy,
+      include: summaryInclude,
+      take: 1000,
+    });
+    return items.map((i) => this.summary(i));
+  }
+
+  async detail(id: string): Promise<LibraryItemDetail> {
+    const item = await this.deps.prisma.libraryItem.findUnique({
+      where: { id },
+      include: {
+        ...summaryInclude,
+        files: { where: { episodeId: null }, orderBy: { sizeBytes: "desc" } },
+        seasons: {
+          orderBy: { seasonNumber: "asc" },
+          include: {
+            _count: { select: { episodes: true } },
+            episodes: { orderBy: { episodeNumber: "asc" }, include: { file: true } },
+          },
+        },
+      },
+    });
+    if (!item) throw new HttpError(404, "NOT_FOUND", "That title isn't in the library");
+
+    const allFiles = await this.deps.prisma.mediaFile.findMany({
+      where: { libraryItemId: id },
+      select: { sizeBytes: true, resolution: true, episodeId: true },
+    });
+    return {
+      ...this.summary({ ...item, files: allFiles }),
+      overview: item.overview,
+      files: item.files.map((f) => this.fileView(f)),
+      seasons: item.seasons.map((s) => ({
+        seasonNumber: s.seasonNumber,
+        episodes: s.episodes.map((e) => ({
+          id: e.id,
+          episodeNumber: e.episodeNumber,
+          title: e.title,
+          file: e.file ? this.fileView(e.file) : null,
+        })),
+      })),
+    };
+  }
+
+  /** A media file that's safe to serve: it exists in the DB and lives inside MEDIA_ROOT. */
+  async servableFile(id: string): Promise<MediaFile> {
+    const file = await this.deps.prisma.mediaFile.findUnique({ where: { id } });
+    if (!file) throw new HttpError(404, "NOT_FOUND", "That file isn't in the library");
+    if (!isInside(file.path, this.deps.mediaRoot)) {
+      throw new HttpError(403, "OUTSIDE_LIBRARY", "That file is outside the library folder");
+    }
+    return file;
+  }
+
+  async playback(id: string): Promise<PlaybackInfo> {
+    const file = await this.servableFile(id);
+    const full = await this.deps.prisma.mediaFile.findUniqueOrThrow({
+      where: { id },
+      include: { libraryItem: true, episode: { include: { season: true } } },
+    });
+    if (!full.libraryItem) throw new HttpError(404, "NOT_FOUND", "That file isn't attached to a title");
+    return {
+      file: this.fileView(file),
+      item: { id: full.libraryItem.id, type: full.libraryItem.type, title: full.libraryItem.title, year: full.libraryItem.year },
+      episode: full.episode
+        ? { seasonNumber: full.episode.season.seasonNumber, episodeNumber: full.episode.episodeNumber, title: full.episode.title }
+        : null,
+    };
+  }
+
+  /**
+   * Removes a title. With deleteFiles, also deletes its organized copies, but only inside MEDIA_ROOT,
+   * so the download qBittorrent is seeding is never touched.
+   */
+  async remove(id: string, deleteFiles: boolean): Promise<void> {
+    const item = await this.deps.prisma.libraryItem.findUnique({ where: { id }, include: { files: true } });
+    if (!item) throw new HttpError(404, "NOT_FOUND", "That title isn't in the library");
+
+    if (deleteFiles) {
+      for (const f of item.files) {
+        if (!isInside(f.path, this.deps.mediaRoot)) continue;
+        await unlink(f.path).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== "ENOENT") throw err;
+        });
+        await this.pruneEmptyDirs(dirname(f.path));
+      }
+    }
+    await this.deps.prisma.libraryItem.delete({ where: { id } });
+  }
+
+  /** Removes now-empty folders upward (e.g. Season 01, then the show), stopping below Movies/TV/Anime. */
+  private async pruneEmptyDirs(dir: string): Promise<void> {
+    let current = dir;
+    while (isInside(current, this.deps.mediaRoot) && relative(this.deps.mediaRoot, current).split(/[\\/]/).length > 1) {
+      const entries = await readdir(current).catch(() => null);
+      if (!entries || entries.length > 0) return;
+      await rmdir(current).catch(() => {});
+      current = dirname(current);
+    }
+  }
+}

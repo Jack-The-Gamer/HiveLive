@@ -73,6 +73,8 @@ describe("download client settings", () => {
       username: "admin",
       hasPassword: true,
       savePath: "/media/downloads",
+      remotePath: null,
+      localPath: null,
     });
 
     const row = await ctx.prisma.downloadClientConfig.findFirstOrThrow();

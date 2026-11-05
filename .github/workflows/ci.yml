@@ -40,6 +40,11 @@ jobs:
       - run: pnpm typecheck
       - name: Check migrations match the schema
         working-directory: packages/db
-        run: pnpm exec prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url "$DATABASE_URL_TEST" --exit-code
+        env:
+          PGPASSWORD: ci-password
+        run: |
+          psql -h localhost -U hivelive -d hivelive_test -c "CREATE DATABASE hivelive_shadow"
+          pnpm exec prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "postgresql://hivelive:ci-password@localhost:5432/hivelive_shadow" --exit-code
       - run: pnpm test
       - run: pnpm --filter @hivelive/web build

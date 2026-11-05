@@ -68,6 +68,9 @@ model DownloadClientConfig {
   passwordEnc String?
   /// Where the client should save files; null = the client's default.
   savePath    String?
+  /// Path mapping: the client reports remotePath/..., HiveLive opens localPath/...
+  remotePath  String?
+  localPath   String?
   isDefault   Boolean  @default(true)
   updatedAt   DateTime @default(now()) @updatedAt
 }
@@ -94,6 +97,7 @@ model LibraryItem {
   favorites     Favorite[]
   watchProgress WatchProgress[]
   notificationRules NotificationRule[]
+  downloadJobs  DownloadJob[]
 
   @@index([type])
   @@index([title])
@@ -124,15 +128,15 @@ model Episode {
   @@unique([seasonId, episodeNumber])
 }
 
-/// Belongs to a LibraryItem directly (movies) or to an Episode (TV/anime).
+/// Always belongs to a LibraryItem; episode files also point at their Episode (movie files don't).
 model MediaFile {
   id            String          @id @default(cuid())
   libraryItemId String?
   libraryItem   LibraryItem?    @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
   episodeId     String?         @unique
   episode       Episode?        @relation(fields: [episodeId], references: [id], onDelete: Cascade)
-  /// Absolute path on the media volume.
-  path          String
+  /// Absolute path inside MEDIA_ROOT.
+  path          String          @unique
   sizeBytes     BigInt
   /// mkv, mp4, ...
   container     String
@@ -158,6 +162,9 @@ model DownloadJob {
   id            String         @id @default(cuid())
   userId        String
   user          User           @relation(fields: [userId], references: [id])
+  /// Set once organized. A season pack fills many episodes, so this links the item rather than one file.
+  libraryItemId String?
+  libraryItem   LibraryItem?   @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
   mediaFileId   String?        @unique
   mediaFile     MediaFile?     @relation(fields: [mediaFileId], references: [id])
   /// Release title as the indexer reported it.

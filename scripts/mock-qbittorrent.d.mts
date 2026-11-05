@@ -15,4 +15,6 @@ export function startMockQbittorrent(options?: {
   password?: string;
   durationMs?: number;
   apiVersion?: string;
+  /** Write finished torrents to disk as copies of this file. */
+  sampleFile?: string;
 }): Promise<{ url: string; torrents: Map<string, MockTorrent>; close(): Promise<void> }>;

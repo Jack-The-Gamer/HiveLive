@@ -28,6 +28,8 @@ export interface DownloadView {
   infoHash: string | null;
   indexerName: string | null;
   errorMessage: string | null;
+  /** Set once the download has been organized into the library. */
+  libraryItemId: string | null;
   addedBy: string;
   createdAt: string;
   updatedAt: string;
@@ -60,6 +62,12 @@ export const downloadClientInputSchema = z.object({
   password: z.string().max(500).optional(),
   /** Where the client saves files. Empty = the client's own default. */
   savePath: z.string().trim().max(500).optional(),
+  /**
+   * Path mapping, for when qBittorrent and HiveLive see the same folder under different paths
+   * (e.g. qBittorrent in Docker reports /downloads, HiveLive sees D:\Torrents). Both or neither.
+   */
+  remotePath: z.string().trim().max(500).optional(),
+  localPath: z.string().trim().max(500).optional(),
 });
 export type DownloadClientInput = z.input<typeof downloadClientInputSchema>;
 
@@ -69,6 +77,8 @@ export interface DownloadClientView {
   username: string | null;
   hasPassword: boolean;
   savePath: string | null;
+  remotePath: string | null;
+  localPath: string | null;
 }
 
 export interface DownloadClientTestResult {

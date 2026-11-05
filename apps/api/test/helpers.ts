@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
 import { createPrismaClient, type PrismaClient } from "@hivelive/db";
@@ -21,7 +23,9 @@ export interface TestContext {
   close(): Promise<void>;
 }
 
-export async function createTestContext(options: Pick<AppDeps, "indexerOptions"> = {}): Promise<TestContext> {
+export async function createTestContext(
+  options: Pick<AppDeps, "indexerOptions"> & { mediaRoot?: string } = {},
+): Promise<TestContext> {
   loadWorkspaceEnv();
   const redisUrl = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
   redisUrl.pathname = `/${TEST_REDIS_DB}`;
@@ -32,17 +36,20 @@ export async function createTestContext(options: Pick<AppDeps, "indexerOptions">
     DATABASE_URL: process.env.DATABASE_URL_TEST,
     REDIS_URL: redisUrl.toString(),
     HIVELIVE_MASTER_KEY: TEST_MASTER_KEY,
+    MEDIA_ROOT: options.mediaRoot ?? join(tmpdir(), "hivelive-test-media"),
   });
   const prisma = createPrismaClient(config.databaseUrl);
   const redis = new Redis(config.redisUrl);
-  const app = await buildApp({ config, prisma, redis, ...options });
+  const app = await buildApp({ config, prisma, redis, indexerOptions: options.indexerOptions });
 
   return {
     app,
     prisma,
     redis,
     async reset() {
-      await prisma.$executeRawUnsafe('TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig" CASCADE');
+      await prisma.$executeRawUnsafe(
+        'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile" CASCADE',
+      );
       await redis.flushdb();
     },
     async signIn(role, username = role.toLowerCase()) {

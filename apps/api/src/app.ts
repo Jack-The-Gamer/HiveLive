@@ -1,9 +1,10 @@
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
+import { Queue } from "bullmq";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { PrismaClient } from "@hivelive/db";
-import { API_PREFIX } from "@hivelive/shared";
+import { API_PREFIX, QUEUES } from "@hivelive/shared";
 import { SecretBox } from "@hivelive/shared/node";
 import { createAuthGuards } from "./auth/guard.js";
 import { SessionStore } from "./auth/session-store.js";
@@ -13,11 +14,13 @@ import { attachRealtime } from "./realtime.js";
 import { authRoutes } from "./routes/auth.js";
 import { downloadRoutes } from "./routes/downloads.js";
 import { healthRoutes } from "./routes/health.js";
+import { libraryRoutes, streamRoutes } from "./routes/library.js";
 import { searchRoutes } from "./routes/search.js";
 import { downloadClientSettingsRoutes } from "./routes/settings-download-client.js";
 import { indexerSettingsRoutes } from "./routes/settings-indexers.js";
 import { DownloadService } from "./services/download-service.js";
 import { IndexerService, type IndexerServiceDeps } from "./services/indexer-service.js";
+import { LibraryService } from "./services/library-service.js";
 
 export interface AppDeps {
   config: Config;
@@ -34,6 +37,7 @@ export interface RouteDeps extends AppDeps {
   secrets: SecretBox;
   indexers: IndexerService;
   downloads: DownloadService;
+  library: LibraryService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -69,7 +73,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     log: app.log,
     ...deps.indexerOptions,
   });
-  const downloads = new DownloadService({ prisma: deps.prisma, redis: deps.redis, secrets, indexers, log: app.log });
+  const organizeQueue = new Queue(QUEUES.organizeLibrary, { connection: deps.redis });
+  app.addHook("onClose", () => organizeQueue.close());
+  const downloads = new DownloadService({
+    prisma: deps.prisma,
+    redis: deps.redis,
+    secrets,
+    indexers,
+    log: app.log,
+    organizeQueue,
+  });
+  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot });
   const routeDeps: RouteDeps = {
     ...deps,
     sessions,
@@ -77,12 +91,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     secrets,
     indexers,
     downloads,
+    library,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
   await app.register(authRoutes, { ...routeDeps, prefix: `${API_PREFIX}/auth` });
   await app.register(searchRoutes, { ...routeDeps, prefix: `${API_PREFIX}/search` });
   await app.register(downloadRoutes, { ...routeDeps, prefix: `${API_PREFIX}/downloads` });
+  await app.register(libraryRoutes, { ...routeDeps, prefix: `${API_PREFIX}/library` });
+  await app.register(streamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
   await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });
 

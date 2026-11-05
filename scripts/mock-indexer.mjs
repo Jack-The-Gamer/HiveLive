@@ -26,6 +26,9 @@ const titles = [
   ["Tears of Steel 2012 2160p", 2000, 6.3, 75, 500],
   ["Elephants Dream 2006 1080p", 2000, 0.4, 0, 5000],
   ["Cosmos Laundromat 2015 1080p", 2000, 0.8, 33, 200],
+  // Pioneer One: a TV series released under Creative Commons (CC BY-NC-SA).
+  ["Pioneer.One.S01E01.720p.WEB", 5000, 0.4, 52, 3600],
+  ["Pioneer.One.S01E02.720p.WEB", 5000, 0.4, 41, 3500],
 ];
 
 const now = Date.now();

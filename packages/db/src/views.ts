@@ -16,6 +16,7 @@ export function toDownloadView(job: DownloadJob & { user: { username: string } }
     infoHash: job.infoHash,
     indexerName: job.indexerName,
     errorMessage: job.errorMessage,
+    libraryItemId: job.libraryItemId,
     addedBy: job.user.username,
     createdAt: job.createdAt.toISOString(),
     updatedAt: job.updatedAt.toISOString(),

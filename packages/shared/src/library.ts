@@ -1,0 +1,92 @@
+import { z } from "zod";
+
+export const MEDIA_TYPES = ["MOVIE", "TV", "ANIME"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
+export const MEDIA_TYPE_LABELS: Record<MediaType, string> = { MOVIE: "Movie", TV: "TV", ANIME: "Anime" };
+
+export const LIBRARY_SORTS = ["added", "title", "year"] as const;
+export type LibrarySort = (typeof LIBRARY_SORTS)[number];
+
+export const libraryQuerySchema = z.object({
+  type: z.enum(MEDIA_TYPES).optional(),
+  q: z.string().trim().max(200).optional(),
+  sort: z.enum(LIBRARY_SORTS).default("added"),
+});
+export type LibraryQuery = z.input<typeof libraryQuerySchema>;
+
+export const deleteLibraryItemQuerySchema = z.object({
+  deleteFiles: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+});
+
+/** Whether a browser can play a container directly, before transcoding exists (Phase 3). */
+export type Playability = "yes" | "maybe" | "no";
+
+export function playabilityOf(container: string): Playability {
+  switch (container.toLowerCase()) {
+    case "mp4":
+    case "m4v":
+    case "webm":
+      return "yes";
+    // Chromium-based browsers usually play H.264/AAC MKV and MOV; Safari/Firefox often don't.
+    case "mkv":
+    case "mov":
+      return "maybe";
+    default:
+      return "no";
+  }
+}
+
+export interface MediaFileView {
+  id: string;
+  fileName: string;
+  /** Path inside the library folder, for display. */
+  relativePath: string;
+  sizeBytes: number;
+  container: string;
+  resolution: string | null;
+  playable: Playability;
+}
+
+export interface EpisodeView {
+  id: string;
+  episodeNumber: number;
+  title: string | null;
+  file: MediaFileView | null;
+}
+
+export interface SeasonView {
+  seasonNumber: number;
+  episodes: EpisodeView[];
+}
+
+export interface LibraryItemSummary {
+  id: string;
+  type: MediaType;
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  addedAt: string;
+  fileCount: number;
+  episodeCount: number;
+  seasonCount: number;
+  totalBytes: number;
+  resolutions: string[];
+}
+
+export interface LibraryItemDetail extends LibraryItemSummary {
+  overview: string | null;
+  /** Files attached directly to the item (movies). */
+  files: MediaFileView[];
+  seasons: SeasonView[];
+}
+
+/** What the player page needs to know about one file. */
+export interface PlaybackInfo {
+  file: MediaFileView;
+  item: { id: string; type: MediaType; title: string; year: number | null };
+  episode: { seasonNumber: number; episodeNumber: number; title: string | null } | null;
+}

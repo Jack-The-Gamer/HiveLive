@@ -25,9 +25,15 @@ export function DownloadClientSettings() {
       // Blank keeps the saved password. (Without a username it isn't used anyway.)
       password: password || (client?.hasPassword ? undefined : ""),
       savePath: String(f.get("savePath") ?? ""),
+      remotePath: String(f.get("remotePath") ?? ""),
+      localPath: String(f.get("localPath") ?? ""),
     });
     if (!parsed.success) {
       setFields(issuesToFields(parsed.error.issues));
+      return null;
+    }
+    if (Boolean(parsed.data.remotePath) !== Boolean(parsed.data.localPath)) {
+      setFields({ [parsed.data.remotePath ? "localPath" : "remotePath"]: "Fill in both paths, or neither" });
       return null;
     }
     setFields({});
@@ -73,7 +79,7 @@ export function DownloadClientSettings() {
       ) : (
         // key: re-mount with saved values after loading/saving.
         <form
-          key={client ? `${client.baseUrl}|${client.username}|${client.savePath}` : "new"}
+          key={client ? `${client.baseUrl}|${client.username}|${client.savePath}|${client.remotePath}|${client.localPath}` : "new"}
           onSubmit={onSubmit}
           noValidate
           className="space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5"
@@ -112,6 +118,30 @@ export function DownloadClientSettings() {
             hint="A folder path as qBittorrent sees it, e.g. /downloads or D:\Downloads."
             error={fields.savePath}
           />
+
+          <details className="rounded-lg border border-zinc-800 p-3" open={Boolean(client?.remotePath)}>
+            <summary className="cursor-pointer text-sm font-medium text-zinc-300">Path mapping (advanced)</summary>
+            <p className="mt-2 text-xs text-zinc-500">
+              Only needed if qBittorrent runs in Docker or on another machine, so it reports paths HiveLive can't open.
+              Example: qBittorrent says <code>/downloads</code>, HiveLive sees the same folder as <code>D:\Torrents</code>.
+            </p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="qBittorrent's path"
+                name="remotePath"
+                placeholder="/downloads"
+                defaultValue={client?.remotePath ?? ""}
+                error={fields.remotePath}
+              />
+              <TextField
+                label="Same folder on this machine"
+                name="localPath"
+                placeholder="D:\Torrents"
+                defaultValue={client?.localPath ?? ""}
+                error={fields.localPath}
+              />
+            </div>
+          </details>
 
           {status.kind === "ok" && (
             <p role="status" className="text-sm text-emerald-300">

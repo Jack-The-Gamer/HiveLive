@@ -4,15 +4,19 @@
 //   pnpm mock:qbittorrent
 //   Settings → Download client: URL http://127.0.0.1:8089, username "admin", password "adminadmin"
 import { createHash, randomBytes } from "node:crypto";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
+import { isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 /**
- * @param {{ port?: number, username?: string | null, password?: string, durationMs?: number, apiVersion?: string }} [options]
+ * @param {{ port?: number, username?: string | null, password?: string, durationMs?: number, apiVersion?: string, sampleFile?: string }} [options]
+ *   sampleFile: when set, a finished torrent becomes a real folder on disk (savePath/name/name.mp4, copied
+ *   from this file), so HiveLive's organizer and player have something to work with.
  */
 export async function startMockQbittorrent(options = {}) {
-  const { port = 0, username = "admin", password = "adminadmin", durationMs = 60_000, apiVersion = "2.11.2" } = options;
+  const { port = 0, username = "admin", password = "adminadmin", durationMs = 60_000, apiVersion = "2.11.2", sampleFile } = options;
   const stopStart = Number(apiVersion.split(".")[1]) >= 11;
   const sessions = new Set();
   /** @type {Map<string, {hash: string, name: string, size: number, tags: string[], savePath: string, activeMs: number, resumedAt: number | null}>} */
@@ -20,10 +24,19 @@ export async function startMockQbittorrent(options = {}) {
 
   const progressOf = (t) => Math.min(1, (t.activeMs + (t.resumedAt ? Date.now() - t.resumedAt : 0)) / durationMs);
 
+  function materialize(t) {
+    if (!sampleFile || t.materialized || !isAbsolute(t.savePath)) return;
+    const dir = join(t.savePath, t.name);
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(sampleFile, join(dir, `${t.name.replace(/\s+/g, ".")}.mp4`));
+    t.materialized = true;
+  }
+
   function info(t) {
     const progress = progressOf(t);
     const paused = t.resumedAt === null;
     const done = progress >= 1;
+    if (done) materialize(t);
     const state = done
       ? paused ? (stopStart ? "stoppedUP" : "pausedUP") : "uploading"
       : paused ? (stopStart ? "stoppedDL" : "pausedDL") : "downloading";
@@ -37,7 +50,7 @@ export async function startMockQbittorrent(options = {}) {
       state,
       size: t.size,
       total_size: t.size,
-      content_path: `${t.savePath}/${t.name}`,
+      content_path: sampleFile && isAbsolute(t.savePath) ? join(t.savePath, t.name) : `${t.savePath}/${t.name}`,
       save_path: t.savePath,
       tags: t.tags.join(", "),
     };
@@ -146,6 +159,8 @@ export async function startMockQbittorrent(options = {}) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.MOCK_QBIT_PORT ?? 8089);
   const durationMs = Number(process.env.MOCK_QBIT_DURATION_MS ?? 60_000);
-  const mock = await startMockQbittorrent({ port, durationMs });
+  const sampleFile = process.env.MOCK_QBIT_SAMPLE || undefined;
+  const mock = await startMockQbittorrent({ port, durationMs, sampleFile });
   console.log(`Mock qBittorrent on ${mock.url} (username "admin", password "adminadmin"); downloads take ${durationMs / 1000}s`);
+  if (sampleFile) console.log(`Finished downloads are written to the save folder as copies of ${sampleFile}`);
 }

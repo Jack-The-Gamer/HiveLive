@@ -20,6 +20,7 @@ export const downloadRoutes: FastifyPluginAsync<RouteDeps> = async (app, { downl
 
   app.post<IdParams>("/:id/pause", (req) => downloads.pause(req.params.id));
   app.post<IdParams>("/:id/resume", (req) => downloads.resume(req.params.id));
+  app.post<IdParams>("/:id/organize", (req) => downloads.organize(req.params.id));
 
   app.delete<IdParams>("/:id", async (req, reply) => {
     const { deleteFiles } = removeDownloadQuerySchema.parse(req.query);

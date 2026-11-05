@@ -10,7 +10,10 @@ import {
   type IndexerTestResult,
   type IndexerUpdate,
   type IndexerView,
+  type LibraryItemDetail,
+  type LibraryItemSummary,
   type LoginRequest,
+  type PlaybackInfo,
   type PublicUser,
   type SearchResponse,
   type SetupRequest,
@@ -64,9 +67,20 @@ export const api = {
     add: (resultId: string) => request<DownloadView>("POST", "/downloads", { resultId }),
     pause: (id: string) => request<DownloadView>("POST", `/downloads/${id}/pause`),
     resume: (id: string) => request<DownloadView>("POST", `/downloads/${id}/resume`),
+    organize: (id: string) => request<DownloadView>("POST", `/downloads/${id}/organize`),
     remove: (id: string, deleteFiles: boolean) =>
       request<void>("DELETE", `/downloads/${id}?deleteFiles=${deleteFiles}`),
   },
+
+  library: {
+    list: (query: URLSearchParams) => request<LibraryItemSummary[]>("GET", `/library?${query}`),
+    detail: (id: string) => request<LibraryItemDetail>("GET", `/library/${id}`),
+    remove: (id: string, deleteFiles: boolean) => request<void>("DELETE", `/library/${id}?deleteFiles=${deleteFiles}`),
+    playback: (fileId: string) => request<PlaybackInfo>("GET", `/library/files/${fileId}/playback`),
+  },
+
+  /** URL for <video src>. Same-origin, so the session cookie is sent automatically. */
+  streamUrl: (fileId: string) => `${API_PREFIX}/stream/${fileId}`,
 
   downloadClient: {
     get: () => request<{ client: DownloadClientView | null }>("GET", "/settings/download-client"),

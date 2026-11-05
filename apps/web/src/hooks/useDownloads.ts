@@ -65,6 +65,7 @@ function useJobAction(fn: (id: string) => Promise<DownloadView>) {
 }
 export const usePauseDownload = () => useJobAction(api.downloads.pause);
 export const useResumeDownload = () => useJobAction(api.downloads.resume);
+export const useOrganizeDownload = () => useJobAction(api.downloads.organize);
 
 export function useRemoveDownload() {
   const qc = useQueryClient();

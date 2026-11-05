@@ -8,6 +8,7 @@
 - API routes are Fastify plugins receiving `RouteDeps` as options (see `apps/api/src/app.ts`). Validate bodies with zod schemas from `@hivelive/shared`; throw `HttpError` for expected failures.
 - API and worker tests hit real Postgres/Redis (`hivelive_test` DB, Redis DB 15). Docker must be up. They share that DB, so `pnpm test` runs packages one at a time.
 - Windows: `prisma generate` / `migrate dev` fails with EPERM while `pnpm dev` is running (the engine DLL is locked). Stop the dev server first.
+- `migrate dev` refuses to run non-interactively when it would warn (e.g. new unique index). Instead: `prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url "$SHADOW_DATABASE_URL" --script > prisma/migrations/<timestamp>_<name>/migration.sql`, then `migrate deploy`. Never pass the test or main DB as the shadow: Prisma wipes it.
 - Mocks for tests and dev: `scripts/mock-indexer.mjs`, `scripts/mock-qbittorrent.mjs` (importable from tests; types in the `.d.mts`).
 - Realtime: publish `ServerEvent`s with `publishEvent` (`@hivelive/shared/node`); the API relays them over Socket.IO.
 - New dependencies that run install scripts must be added to `onlyBuiltDependencies` in `pnpm-workspace.yaml`.

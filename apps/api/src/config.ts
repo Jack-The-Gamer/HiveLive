@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { resolveMediaRoot } from "@hivelive/shared/node";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -23,6 +24,8 @@ export interface Config {
   sessionTtlSeconds: number;
   /** 32-byte key for encrypting stored credentials. */
   masterKey: Buffer;
+  /** Organized library folder. Streaming and deletes are confined to it. */
+  mediaRoot: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -42,5 +45,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionCookieSecure: e.SESSION_COOKIE_SECURE ? e.SESSION_COOKIE_SECURE === "true" : e.NODE_ENV === "production",
     sessionTtlSeconds: Math.round(e.SESSION_TTL_DAYS * 86_400),
     masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
+    mediaRoot: resolveMediaRoot(env),
   };
 }

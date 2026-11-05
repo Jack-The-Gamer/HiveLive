@@ -7,6 +7,7 @@ import { useCurrentUser } from "../hooks/useAuth";
 import {
   useDownloadClientStatus,
   useDownloads,
+  useOrganizeDownload,
   usePauseDownload,
   useRemoveDownload,
   useResumeDownload,
@@ -33,10 +34,13 @@ function DownloadRow({ d }: { d: DownloadView }) {
   const pause = usePauseDownload();
   const resume = useResumeDownload();
   const remove = useRemoveDownload();
+  const organize = useOrganizeDownload();
   const [confirming, setConfirming] = useState(false);
   const status = STATUS[d.status];
   const pct = Math.round(d.progress * 1000) / 10;
-  const error = pause.error ?? resume.error ?? remove.error;
+  const error = pause.error ?? resume.error ?? remove.error ?? organize.error;
+  // A finished download whose organizing failed (e.g. missing path mapping) can be retried.
+  const canRetryOrganize = d.status === "FAILED" && d.progress >= 1;
 
   return (
     <li className="space-y-2.5 py-4">
@@ -108,7 +112,26 @@ function DownloadRow({ d }: { d: DownloadView }) {
       </div>
       <p className="text-right text-xs text-zinc-500 tabular-nums">{pct}%</p>
 
-      {d.errorMessage && <p className="text-sm text-red-400">{d.errorMessage}</p>}
+      {d.errorMessage && (
+        <p className={`text-sm ${d.status === "FAILED" ? "text-red-400" : "text-zinc-500"}`}>{d.errorMessage}</p>
+      )}
+      {(d.libraryItemId || canRetryOrganize) && (
+        <div className="flex flex-wrap gap-2">
+          {d.status === "COMPLETE" && d.libraryItemId && (
+            <Link
+              to={`/library/${d.libraryItemId}`}
+              className="text-sm font-medium text-amber-300 hover:underline"
+            >
+              Open in library →
+            </Link>
+          )}
+          {canRetryOrganize && (
+            <Button variant="secondary" className="px-3 py-1.5" disabled={organize.isPending} onClick={() => organize.mutate(d.id)}>
+              Retry organizing
+            </Button>
+          )}
+        </div>
+      )}
       {error && <FormAlert>{error.message}</FormAlert>}
 
       {confirming && (

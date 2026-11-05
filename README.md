@@ -4,8 +4,14 @@ Self-hosted media manager: search your own indexers, stream, and keep a clean li
 Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/blueprint.md).
 
 **Status:** Phase 1 in progress.
-- Done: foundations (Phase 0), indexer settings (Jackett, Prowlarr, generic Torznab), unified search, qBittorrent downloads with live progress.
-- Next: organizing finished downloads into the library, then playback.
+- **Phase 1 is complete:**
+  - foundations: login and first-run setup
+  - indexer settings (Jackett, Prowlarr, generic Torznab) and unified search
+  - qBittorrent downloads with live progress
+  - automatic organizing into the library
+  - Library and title pages
+  - browser playback with seeking
+- **Next, Phase 2:** posters and metadata (TMDB/AniList), Discover page, subtitles.
 
 ## Requirements
 
@@ -48,13 +54,37 @@ Both mocks run until you stop them (Ctrl+C) and nothing is actually downloaded.
 - `pnpm mock:indexer`: a fake indexer listing a few public-domain and Creative Commons films with made-up hashes. In **Settings → Indexers → Add**, choose **Torznab (generic)**, URL `http://127.0.0.1:9118/api`, API key `dev-mock-key`. Then search for e.g. "night of the living dead" or "bunny".
 - `pnpm mock:qbittorrent`: a fake qBittorrent whose downloads count up to 100% over a minute. In **Settings → Download client**, URL `http://127.0.0.1:8089`, username `admin`, password `adminadmin`. Then click **Download** on a search result and watch **Downloads**.
 
+To go all the way to the Library and the player, the mock needs to create real files. Make a short test video with ffmpeg, then start the mock with it:
+
+```bash
+ffmpeg -f lavfi -i testsrc=size=1280x720:rate=30 -f lavfi -i sine=frequency=440 -t 20 -c:v libx264 -pix_fmt yuv420p -c:a aac -strict -2 data/sample.mp4
+```
+
+```bash
+MOCK_QBIT_SAMPLE="$PWD/data/sample.mp4" pnpm mock:qbittorrent
+```
+
+Set the download client's **Save to** folder to an absolute path such as `…/HiveLive/data/downloads`. Finished downloads then get organized into `data/media` (`MEDIA_ROOT`) and appear in the Library.
+
 ### How downloads flow
 
 1. **Download** on a search result sends the magnet or .torrent link to qBittorrent, tagged `hivelive`.
 2. The worker checks qBittorrent every 2 seconds and saves progress to the database.
 3. Each change is published on Redis; the API relays it to open browsers over Socket.IO (`/socket.io`).
+4. When a download finishes, the worker's `organize-library` job:
+   - reads the title, year and season/episode from the release name
+   - hardlinks the video into `MEDIA_ROOT`, as `Movies/Title (Year)/…`, `TV/Show/Season 01/Show - S01E02.ext` or `Anime/…`
+   - adds it to the Library
+
+   A hardlink uses no extra space, and qBittorrent keeps seeding. Files are copied instead when the download and library folders are on different drives.
+5. If qBittorrent reports paths HiveLive can't open (Docker, another machine), set a **path mapping** under Settings → Download client. Then click **Retry organizing** on the download.
 
 Downloads are shared across the household: every signed-in user sees all of them.
+
+**Playback:**
+- Library files stream with HTTP byte ranges, so seeking works.
+- MP4/WebM play everywhere; MKV usually plays in Chrome and Edge.
+- Other formats need the on-the-fly conversion planned for Phase 3.
 
 ## Layout
 
