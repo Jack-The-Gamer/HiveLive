@@ -38,14 +38,21 @@ async function viaProvider<T>(fn: () => Promise<T>): Promise<T> {
 
 export class MetadataService {
   readonly enricher: Enricher;
+  /** The TMDB client for the saved key, or null when none is configured. */
+  readonly getTmdb: () => Promise<TmdbClient | null>;
+  /** One shared client, so every caller respects AniList's rate limit. */
+  readonly anilist: AniListClient;
 
   constructor(private readonly deps: MetadataServiceDeps) {
-    this.enricher = createEnricher({
-      prisma: deps.prisma,
-      getTmdb: tmdbFromSettings(deps.prisma, deps.secrets, deps.providers),
-      anilist: new AniListClient(deps.providers.anilistApi),
-      log: deps.log,
-    });
+    this.getTmdb = tmdbFromSettings(deps.prisma, deps.secrets, deps.providers);
+    this.anilist = new AniListClient(deps.providers.anilistApi, deps.providers.anilistMinIntervalMs);
+    this.enricher = createEnricher({ prisma: deps.prisma, getTmdb: this.getTmdb, anilist: this.anilist, log: deps.log });
+  }
+
+  /** Changes whenever the TMDB key is added, replaced or removed (used to key caches). */
+  async tmdbKeyVersion(): Promise<string> {
+    const row = await this.deps.prisma.appSetting.findUnique({ where: { key: TMDB_KEY_SETTING }, select: { updatedAt: true } });
+    return row ? String(row.updatedAt.getTime()) : "none";
   }
 
   private tmdbClient(apiKey: string): TmdbClient {

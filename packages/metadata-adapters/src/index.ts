@@ -16,6 +16,8 @@ export function providerUrls(env: NodeJS.ProcessEnv = process.env) {
     tmdbApi: env.TMDB_API_URL || "https://api.themoviedb.org/3",
     tmdbImages: env.TMDB_IMAGE_URL || "https://image.tmdb.org/t/p",
     anilistApi: env.ANILIST_API_URL || "https://graphql.anilist.co",
+    /** Spacing between AniList requests; only lowered for tests against the mock. */
+    anilistMinIntervalMs: env.ANILIST_MIN_INTERVAL_MS ? Number(env.ANILIST_MIN_INTERVAL_MS) : 2_000,
   };
 }
 

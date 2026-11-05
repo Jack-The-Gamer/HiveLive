@@ -18,7 +18,7 @@ beforeAll(async () => {
     env: {
       TMDB_API_URL: mock.tmdbApi,
       TMDB_IMAGE_URL: mock.tmdbImages,
-      ANILIST_API_URL: mock.anilistApi,
+      ANILIST_API_URL: mock.anilistApi, ANILIST_MIN_INTERVAL_MS: "0",
     },
   });
   queue = new Queue(QUEUES.enrichMetadata, { connection: ctx.redis });

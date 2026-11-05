@@ -23,6 +23,8 @@ const SHOWS = [
 ];
 const ANIME = [
   { id: 154587, english: "Frieren: Beyond Journey's End", romaji: "Sousou no Frieren", native: "葬送のフリーレン", year: 2023, score: 91, genres: ["Adventure", "Drama", "Fantasy"] },
+  { id: 900001, english: "Mock Anime Two", romaji: "Mokku Anime Tsuu", native: null, year: 2025, score: 78, genres: ["Comedy"] },
+  { id: 900002, english: "Mock Anime Three", romaji: "Mokku Anime Surii", native: null, year: 2026, score: null, genres: ["Action"] },
 ];
 
 // ---- tiny PNG encoder (solid colour) ----
@@ -136,7 +138,8 @@ export async function startMockMetadata(options = {}) {
       for await (const c of req) body += c;
       const { query, variables } = JSON.parse(body);
       if (query.includes("Page(")) {
-        const found = ANIME.filter((a) => [a.english, a.romaji].some((t) => matches(t, variables.search)));
+        // Trending queries have no search term, so every mock title matches.
+        const found = ANIME.filter((a) => [a.english, a.romaji].some((t) => matches(t, variables?.search)));
         return json(200, { data: { Page: { media: found.map(aniMedia) } } });
       }
       const a = ANIME.find((x) => x.id === variables.id);
@@ -152,6 +155,14 @@ export async function startMockMetadata(options = {}) {
     const q = url.searchParams.get("query");
     let m;
     if (path === "/authentication") return json(200, { success: true });
+    if (path === "/trending/movie/week") {
+      const list = [...MOVIES].sort((a, b) => b.popularity - a.popularity);
+      return json(200, { results: list.map((x) => ({ ...movieResult(x), vote_average: 7.4, vote_count: 100 })) });
+    }
+    if (path === "/trending/tv/week") {
+      const list = [...SHOWS].sort((a, b) => b.popularity - a.popularity);
+      return json(200, { results: list.map((x) => ({ ...showResult(x), vote_average: 6.8, vote_count: 50 })) });
+    }
     if (path === "/search/movie") {
       const year = url.searchParams.get("primary_release_year");
       const found = MOVIES.filter((x) => matches(x.title, q) && (!year || x.date.startsWith(year)));

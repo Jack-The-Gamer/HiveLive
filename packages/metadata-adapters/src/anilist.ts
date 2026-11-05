@@ -26,6 +26,7 @@ const FIELDS = `id title { romaji english native } startDate { year } descriptio
   coverImage { extraLarge large } bannerImage averageScore popularity genres duration`;
 
 const SEARCH = `query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME, sort: SEARCH_MATCH) { ${FIELDS} } } }`;
+const TRENDING = `query { Page(perPage: 20) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${FIELDS} } } }`;
 const DETAILS = `query ($id: Int) { Media(id: $id, type: ANIME) { ${FIELDS}
   characters(sort: ROLE, perPage: 12) { edges { node { name { full } } voiceActors(language: JAPANESE) { name { full } image { large } } } } } }`;
 
@@ -63,9 +64,8 @@ export class AniListClient {
     return m.title.english ?? m.title.romaji ?? m.title.native ?? "Untitled";
   }
 
-  async search(query: string): Promise<ProviderCandidate[]> {
-    const data = await this.query<{ Page: { media: AniListMedia[] } }>(SEARCH, { search: query });
-    return data.Page.media.map((m) => ({
+  private candidate(m: AniListMedia): ProviderCandidate {
+    return {
       provider: "anilist",
       externalId: String(m.id),
       type: "ANIME",
@@ -76,8 +76,21 @@ export class AniListClient {
       year: m.startDate?.year ?? null,
       overview: stripHtml(m.description),
       posterUrl: m.coverImage?.large ?? m.coverImage?.extraLarge ?? null,
+      backdropUrl: m.bannerImage ?? null,
+      rating: m.averageScore ? m.averageScore / 10 : null,
       popularity: m.popularity ?? 0,
-    }));
+    };
+  }
+
+  async search(query: string): Promise<ProviderCandidate[]> {
+    const data = await this.query<{ Page: { media: AniListMedia[] } }>(SEARCH, { search: query });
+    return data.Page.media.map((m) => this.candidate(m));
+  }
+
+  /** Currently trending anime (Discover). */
+  async trending(): Promise<ProviderCandidate[]> {
+    const data = await this.query<{ Page: { media: AniListMedia[] } }>(TRENDING, {});
+    return data.Page.media.map((m) => this.candidate(m));
   }
 
   async details(id: string): Promise<ProviderDetails> {

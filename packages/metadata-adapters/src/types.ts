@@ -11,6 +11,9 @@ export interface ProviderCandidate {
   year: number | null;
   overview: string | null;
   posterUrl: string | null;
+  backdropUrl: string | null;
+  /** 0..10, when the provider has enough votes. */
+  rating: number | null;
   popularity: number;
 }
 

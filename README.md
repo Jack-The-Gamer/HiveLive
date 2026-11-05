@@ -12,8 +12,8 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - Library and title pages
   - browser playback with seeking
 - **Phase 2 in progress:**
-  - Done: metadata (posters, backdrops, descriptions, genres, ratings, cast and episode names from TMDB/AniList), automatic matching with a Fix match picker, and the image cache.
-  - Next: Discover page, then subtitles.
+  - Done: metadata (posters, backdrops, descriptions, genres, ratings, cast and episode names from TMDB/AniList), automatic matching with a Fix match picker, the image cache, and the Discover page.
+  - Next: subtitles.
 
 ## Requirements
 
@@ -85,6 +85,13 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
 - **Movies and TV** come from TMDB. Get a free API key at themoviedb.org (Settings → API) and enter it under **Settings → Metadata**. Either the "API Key" or the "API Read Access Token" works. Saving the key looks up everything already in your library.
 - **Matching:** after a download is organized, the worker looks it up. A confident match (title and year agree) is applied automatically. Anything ambiguous, like "The Office" US vs UK, is marked **Check match** for an admin to resolve with **Fix match** on the title page.
 - **Images:** posters, backdrops and cast photos are fetched by the server and cached in `data/cache/images` (`CACHE_ROOT`). Browsers never contact TMDB or AniList directly.
+
+### Discover
+
+- **Layout:** a hero carousel of trending titles, then rows for Recently added (from your library), Trending movies, Trending TV and Trending anime.
+- **Data:** trending lists come from TMDB and AniList and are cached for an hour. Movie and TV rows need the TMDB key; the anime row always works.
+- **Clicking a title:** it opens a quick look. Titles you already have link to the Library, and anything else offers **Find downloads**, which opens Search with the title filled in. Movies include the year; anime use the romaji title, which is how releases are usually named.
+- **Not yet:** "Because you watched…" and genre-based rows (blueprint §10) need watch history, which arrives with tracking in Phase 4.
 
 ### How downloads flow
 

@@ -58,6 +58,22 @@ describe("TmdbClient", () => {
   });
 });
 
+describe("trending", () => {
+  it("lists trending movies and TV with backdrops and ratings", async () => {
+    const movies = await tmdb.trending("MOVIE");
+    expect(movies.length).toBeGreaterThan(2);
+    expect(movies[0]).toMatchObject({ type: "MOVIE", rating: 7.4 });
+    expect(movies[0]?.backdropUrl).toMatch(/\/w1280\/backdrop-/);
+    expect((await tmdb.trending("TV")).every((c) => c.type === "TV")).toBe(true);
+  });
+
+  it("lists trending anime", async () => {
+    const anime = await new AniListClient(mock.anilistApi, 0).trending();
+    expect(anime.length).toBeGreaterThan(1);
+    expect(anime.every((a) => a.type === "ANIME")).toBe(true);
+  });
+});
+
 describe("AniListClient", () => {
   const anilist = () => new AniListClient(mock.anilistApi, 0);
 
@@ -87,6 +103,8 @@ describe("matching", () => {
     year,
     overview: null,
     posterUrl: null,
+    backdropUrl: null,
+    rating: null,
     popularity,
   });
 

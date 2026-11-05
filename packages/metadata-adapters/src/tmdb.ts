@@ -21,6 +21,9 @@ interface TmdbSearchResult {
   first_air_date?: string;
   overview?: string;
   poster_path?: string | null;
+  backdrop_path?: string | null;
+  vote_average?: number;
+  vote_count?: number;
   popularity?: number;
 }
 
@@ -30,10 +33,7 @@ interface TmdbCredits {
 
 interface TmdbDetails extends TmdbSearchResult {
   tagline?: string;
-  backdrop_path?: string | null;
   genres?: Array<{ name: string }>;
-  vote_average?: number;
-  vote_count?: number;
   runtime?: number;
   episode_run_time?: number[];
   credits?: TmdbCredits;
@@ -87,7 +87,19 @@ export class TmdbClient {
     // Release years in torrent names are sometimes off by one; retry without the year.
     if (results.length === 0 && year) ({ results = [] } = await run(false));
 
-    return results.slice(0, 10).map((r) => ({
+    return results.slice(0, 10).map((r) => this.candidate(type, r));
+  }
+
+  /** This week's trending titles (Discover). */
+  async trending(type: "MOVIE" | "TV"): Promise<ProviderCandidate[]> {
+    const { results = [] } = await this.get<{ results?: TmdbSearchResult[] }>(
+      `/trending/${type === "MOVIE" ? "movie" : "tv"}/week`,
+    );
+    return results.slice(0, 20).map((r) => this.candidate(type, r));
+  }
+
+  private candidate(type: "MOVIE" | "TV", r: TmdbSearchResult): ProviderCandidate {
+    return {
       provider: "tmdb",
       externalId: String(r.id),
       type,
@@ -97,8 +109,10 @@ export class TmdbClient {
       year: yearOf(r.release_date ?? r.first_air_date),
       overview: r.overview || null,
       posterUrl: this.image(r.poster_path, "w342"),
+      backdropUrl: this.image(r.backdrop_path, "w1280"),
+      rating: r.vote_count ? Math.round((r.vote_average ?? 0) * 10) / 10 : null,
       popularity: r.popularity ?? 0,
-    }));
+    };
   }
 
   async details(type: "MOVIE" | "TV", id: string): Promise<ProviderDetails> {

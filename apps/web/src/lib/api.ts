@@ -2,6 +2,7 @@ import {
   API_PREFIX,
   type ApiErrorBody,
   type AuthStatus,
+  type DiscoverResponse,
   type DownloadClientInput,
   type DownloadClientTestResult,
   type DownloadClientView,
@@ -63,6 +64,8 @@ export const api = {
   logout: () => request<void>("POST", "/auth/logout"),
 
   search: (query: URLSearchParams) => request<SearchResponse>("GET", `/search?${query}`),
+
+  discover: () => request<DiscoverResponse>("GET", "/discover"),
 
   downloads: {
     list: () => request<DownloadView[]>("GET", "/downloads"),

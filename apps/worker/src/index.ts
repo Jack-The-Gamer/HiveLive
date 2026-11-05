@@ -26,7 +26,7 @@ const urls = providerUrls();
 const enricher = createEnricher({
   prisma,
   getTmdb: tmdbFromSettings(prisma, secrets),
-  anilist: new AniListClient(urls.anilistApi),
+  anilist: new AniListClient(urls.anilistApi, urls.anilistMinIntervalMs),
 });
 const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection });
 

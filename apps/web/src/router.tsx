@@ -1,8 +1,7 @@
-import { Compass } from "lucide-react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { AppLayout } from "./components/AppLayout";
 import { GuestOnly, RequireAuth } from "./components/RouteGuards";
-import { ComingSoonPage } from "./pages/ComingSoonPage";
+import { DiscoverPage } from "./pages/DiscoverPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
 import { LibraryItemPage } from "./pages/LibraryItemPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -27,17 +26,7 @@ export const router = createBrowserRouter([
         element: <AppLayout />,
         children: [
           { index: true, element: <Navigate to="/discover" replace /> },
-          {
-            path: "/discover",
-            element: (
-              <ComingSoonPage
-                title="Discover"
-                icon={Compass}
-                phase="Phase 2"
-                description="Trending movies, shows and anime, plus recommendations based on what you watch."
-              />
-            ),
-          },
+          { path: "/discover", element: <DiscoverPage /> },
           { path: "/search", element: <SearchPage /> },
           { path: "/library", element: <LibraryPage /> },
           { path: "/library/:id", element: <LibraryItemPage /> },

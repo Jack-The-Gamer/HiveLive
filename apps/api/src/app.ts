@@ -20,6 +20,8 @@ import { downloadClientSettingsRoutes } from "./routes/settings-download-client.
 import { indexerSettingsRoutes } from "./routes/settings-indexers.js";
 import { DownloadService } from "./services/download-service.js";
 import { IndexerService, type IndexerServiceDeps } from "./services/indexer-service.js";
+import { discoverRoutes } from "./routes/discover.js";
+import { DiscoverService } from "./services/discover-service.js";
 import { ImageCache } from "./services/image-cache.js";
 import { LibraryService } from "./services/library-service.js";
 import { MetadataService } from "./services/metadata-service.js";
@@ -44,6 +46,7 @@ export interface RouteDeps extends AppDeps {
   library: LibraryService;
   metadata: MetadataService;
   images: ImageCache;
+  discover: DiscoverService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -109,6 +112,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     library,
     metadata,
     images: new ImageCache(deps.config.imageCacheDir, deps.config.imageHosts),
+    discover: new DiscoverService({ prisma: deps.prisma, redis: deps.redis, metadata }),
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -121,6 +125,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });
   await app.register(metadataSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/metadata` });
   await app.register(imageRoutes, { ...routeDeps, prefix: `${API_PREFIX}/images` });
+  await app.register(discoverRoutes, { ...routeDeps, prefix: `${API_PREFIX}/discover` });
 
   await attachRealtime(app, { redis: deps.redis, sessions });
 
