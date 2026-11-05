@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Redis } from "ioredis";
+import { createTestKv, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPrismaClient } from "@hivelive/db";
 import { AniListClient, createEpisodeSync, TmdbClient } from "@hivelive/metadata-adapters";
@@ -10,11 +10,9 @@ import { MOCK_TMDB_KEY, startMockMetadata } from "../../../scripts/mock-metadata
 import { createNotifier } from "../src/processors/notify.js";
 
 loadWorkspaceEnv();
-const prisma = createPrismaClient(process.env.DATABASE_URL_TEST);
-const redisUrl = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
-redisUrl.pathname = "/15";
-const redis = new Redis(redisUrl.toString());
-const subscriber = new Redis(redisUrl.toString());
+const prisma = createPrismaClient(testDatabaseUrl());
+/** Redis DB 15, or memory with HIVELIVE_TEST_RUNTIME=lite. */
+const kv = createTestKv();
 const secrets = new SecretBox(Buffer.alloc(32, 9));
 
 let mock: Awaited<ReturnType<typeof startMockMetadata>>;
@@ -37,22 +35,21 @@ beforeAll(async () => {
   const anilist = new AniListClient(mock.anilistApi, 0);
   notifier = createNotifier({
     prisma,
-    redis,
+    events: kv,
     secrets,
     sync: createEpisodeSync({ prisma, getTmdb: async () => tmdb, anilist }),
     publicUrl: "https://hivelive.example",
     allowLocalhostWebhooks: true,
     log: { info() {}, warn() {} },
   });
-  await subscriber.subscribe(EVENTS_CHANNEL);
-  subscriber.on("message", (_c, m) => events.push(JSON.parse(m) as ServerEvent));
+  await kv.subscribe(EVENTS_CHANNEL, (m) => events.push(JSON.parse(m) as ServerEvent));
   await new Promise<void>((r) => hookServer.listen(0, "127.0.0.1", r));
   hookUrl = `http://127.0.0.1:${(hookServer.address() as AddressInfo).port}`;
 });
 afterAll(async () => {
   await mock.close();
   hookServer.close();
-  await Promise.all([prisma.$disconnect(), redis.quit(), subscriber.quit()]);
+  await Promise.all([prisma.$disconnect(), kv.close()]);
 });
 beforeEach(async () => {
   await prisma.$executeRawUnsafe('TRUNCATE TABLE "LibraryItem", "User" CASCADE');

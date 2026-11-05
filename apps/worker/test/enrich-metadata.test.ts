@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPrismaClient } from "@hivelive/db";
+import { testDatabaseUrl } from "@hivelive/runtime/testing";
 import { AniListClient, createEnricher, NO_TMDB_KEY, TmdbClient } from "@hivelive/metadata-adapters";
 import { loadWorkspaceEnv } from "@hivelive/shared/node";
 import { MOCK_TMDB_KEY, startMockMetadata } from "../../../scripts/mock-metadata.mjs";
 
 loadWorkspaceEnv();
-const prisma = createPrismaClient(process.env.DATABASE_URL_TEST);
+const prisma = createPrismaClient(testDatabaseUrl());
 
 let mock: Awaited<ReturnType<typeof startMockMetadata>>;
 let hasKey = true;

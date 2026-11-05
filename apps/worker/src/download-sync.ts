@@ -1,4 +1,4 @@
-import type { Redis } from "ioredis";
+import type { EventPublisher } from "@hivelive/shared/node";
 import {
   downloadViewInclude,
   toDownloadView,
@@ -15,7 +15,7 @@ const MISSING_GRACE_MS = 60_000;
 
 export interface DownloadSyncDeps {
   prisma: PrismaClient;
-  redis: Redis;
+  events: EventPublisher;
   secrets: SecretBox;
   intervalMs?: number;
   log?: Pick<Console, "info" | "error">;
@@ -67,7 +67,7 @@ function changed(job: DownloadJob, u: JobUpdate): boolean {
  * publishing a realtime event for every change (blueprint §8.2).
  */
 export function createDownloadSync(deps: DownloadSyncDeps) {
-  const { prisma, redis, secrets, log = console } = deps;
+  const { prisma, events, secrets, log = console } = deps;
   let cached: { key: string; client: TorrentClient } | null = null;
   let lastError: string | null = null;
   let running = false;
@@ -83,7 +83,7 @@ export function createDownloadSync(deps: DownloadSyncDeps) {
   async function apply(job: DownloadJob, update: JobUpdate): Promise<void> {
     if (!changed(job, update)) return;
     const saved = await prisma.downloadJob.update({ where: { id: job.id }, data: update, include: downloadViewInclude });
-    await publishEvent(redis, { type: "download:updated", download: toDownloadView(saved) });
+    await publishEvent(events, { type: "download:updated", download: toDownloadView(saved) });
     if (job.status !== "SEEDING" && saved.status === "SEEDING") {
       log.info(`Download finished: ${saved.title}`);
       await deps.onCompleted?.(saved);

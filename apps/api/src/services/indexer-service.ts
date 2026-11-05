@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
-import type { Redis } from "ioredis";
+import type { KeyValueStore } from "@hivelive/runtime";
 import type { IndexerConfig, PrismaClient } from "@hivelive/db";
 import {
   builtInAdapters,
@@ -94,7 +94,7 @@ function toPublic(r: StoredResult): SearchResult {
 
 export interface IndexerServiceDeps {
   prisma: PrismaClient;
-  redis: Redis;
+  kv: KeyValueStore;
   secrets: SecretBox;
   log: FastifyBaseLogger;
   adapters?: Record<IndexerType, IndexerAdapter>;
@@ -219,7 +219,7 @@ export class IndexerService {
 
   /** Call whenever indexer config changes so stale cached results aren't served. */
   async invalidateCache(): Promise<void> {
-    await this.deps.redis.incr(CACHE_GENERATION_KEY);
+    await this.deps.kv.incr(CACHE_GENERATION_KEY);
   }
 
   async search(params: SearchParams): Promise<SearchResponse> {
@@ -230,11 +230,11 @@ export class IndexerService {
 
   /** Full (unfiltered) result set for a query, from cache when possible. */
   private async combined(q: string, type: SearchType): Promise<CombinedResults & { cached: boolean }> {
-    const { redis, prisma } = this.deps;
-    const gen = (await redis.get(CACHE_GENERATION_KEY)) ?? "0";
+    const { kv, prisma } = this.deps;
+    const gen = (await kv.get(CACHE_GENERATION_KEY)) ?? "0";
     const cacheKey = `hl:search:${gen}:${sha256(JSON.stringify([q.toLowerCase(), type]))}`;
 
-    const hit = await redis.get(cacheKey);
+    const hit = await kv.get(cacheKey);
     if (hit) return { ...(JSON.parse(hit) as CombinedResults), cached: true };
 
     const configs = await prisma.indexerConfig.findMany({
@@ -249,17 +249,18 @@ export class IndexerService {
 
     // Don't cache a total outage; the next search should retry.
     if (combined.indexers.some((i) => i.ok)) {
-      const pipeline = redis.pipeline().set(cacheKey, JSON.stringify(combined), "EX", CACHE_TTL_SECONDS);
-      // Each result is also kept by id, so "Download" can find it (with its private download URL).
-      for (const r of combined.results) pipeline.set(resultKey(r.id), JSON.stringify(r), "EX", RESULT_TTL_SECONDS);
-      await pipeline.exec();
+      await kv.setMany([
+        { key: cacheKey, value: JSON.stringify(combined), ttlSeconds: CACHE_TTL_SECONDS },
+        // Each result is also kept by id, so "Download" can find it (with its private download URL).
+        ...combined.results.map((r) => ({ key: resultKey(r.id), value: JSON.stringify(r), ttlSeconds: RESULT_TTL_SECONDS })),
+      ]);
     }
     return { ...combined, cached: false };
   }
 
   /** A result from a recent search, including server-only fields. Null once it has expired. */
   async getStoredResult(id: string): Promise<StoredResult | null> {
-    const raw = await this.deps.redis.get(resultKey(id));
+    const raw = await this.deps.kv.get(resultKey(id));
     return raw ? (JSON.parse(raw) as StoredResult) : null;
   }
 

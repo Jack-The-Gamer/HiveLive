@@ -1,8 +1,8 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Queue } from "bullmq";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { JobQueue } from "@hivelive/runtime";
 import { QUEUES, type LibraryItemDetail, type LibraryItemSummary, type MetadataCandidate } from "@hivelive/shared";
 import { MOCK_TMDB_KEY, startMockMetadata } from "../../../scripts/mock-metadata.mjs";
 import { createTestContext, type TestContext } from "./helpers.js";
@@ -10,7 +10,7 @@ import { createTestContext, type TestContext } from "./helpers.js";
 let ctx: TestContext;
 let mock: Awaited<ReturnType<typeof startMockMetadata>>;
 let admin: { hl_session: string };
-let queue: Queue;
+let queue: JobQueue;
 
 beforeAll(async () => {
   mock = await startMockMetadata();
@@ -21,10 +21,9 @@ beforeAll(async () => {
       ANILIST_API_URL: mock.anilistApi, ANILIST_MIN_INTERVAL_MS: "0",
     },
   });
-  queue = new Queue(QUEUES.enrichMetadata, { connection: ctx.redis });
+  queue = ctx.jobs.queue(QUEUES.enrichMetadata);
 });
 afterAll(async () => {
-  await queue.close();
   await ctx.close();
   await mock.close();
   rmSync(join(tmpdir(), "hivelive-test-cache"), { recursive: true, force: true });
@@ -62,7 +61,7 @@ describe("metadata settings", () => {
 
     const row = await ctx.prisma.appSetting.findUniqueOrThrow({ where: { key: "tmdb.apiKey" } });
     expect(row.valueEnc).toMatch(/^v1\./);
-    expect((await queue.getJobs(["waiting"])).map((j) => j.data)).toContainEqual({ libraryItemId: pending.id });
+    expect((await queue.pending()).map((j) => j.data)).toContainEqual({ libraryItemId: pending.id });
 
     const removed = await req("DELETE", "/api/v1/settings/metadata");
     expect(removed.statusCode).toBe(204);
@@ -117,7 +116,7 @@ describe("fix match", () => {
   it("queues a refresh", async () => {
     const item = await libraryItem("MOVIE", "Sintel", 2010);
     expect((await req("POST", `/api/v1/library/${item.id}/refresh`)).statusCode).toBe(202);
-    expect((await queue.getJobs(["waiting"])).map((j) => j.data)).toContainEqual({ libraryItemId: item.id });
+    expect((await queue.pending()).map((j) => j.data)).toContainEqual({ libraryItemId: item.id });
     expect((await req("POST", "/api/v1/library/nope/refresh")).statusCode).toBe(404);
   });
 });

@@ -95,7 +95,7 @@ async function storedResult(id = "res-1") {
     guid: id,
     downloadUrl: null,
   };
-  await ctx.redis.set(`hl:result:${id}`, JSON.stringify(result), "EX", 600);
+  await ctx.kv.set(`hl:result:${id}`, JSON.stringify(result), 600);
   return id;
 }
 
@@ -228,7 +228,7 @@ describe("preview streaming", () => {
   it("reports a torrent nobody is sharing", async () => {
     await enable();
     const id = "res-lonely";
-    await ctx.redis.set(
+    await ctx.kv.set(
       `hl:result:${id}`,
       JSON.stringify({ id, title: "Nothing", sizeBytes: 1, seeders: 0, leechers: 0, indexerName: "Mock", publishedAt: null, quality: null, infoHash: null, magnetUri: "not-a-magnet", indexerId: "m", guid: id, downloadUrl: null }),
     );

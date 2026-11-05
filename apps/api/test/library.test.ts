@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Queue } from "bullmq";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { LibraryItemDetail, LibraryItemSummary, PlaybackInfo } from "@hivelive/shared";
 import { QUEUES } from "@hivelive/shared";
@@ -169,18 +168,16 @@ describe("retry organizing", () => {
     const job = await ctx.prisma.downloadJob.create({
       data: { userId: user.id, title: "Sintel", source: "x", status: "FAILED", progress: 1, downloadedPath: "/d/Sintel" },
     });
-    const queue = new Queue(QUEUES.organizeLibrary, { connection: ctx.redis });
-    try {
+    const queue = ctx.jobs.queue(QUEUES.organizeLibrary);
+    {
       const res = await ctx.app.inject({ method: "POST", url: `/api/v1/downloads/${job.id}/organize`, cookies: admin });
       expect(res.json()).toMatchObject({ status: "ORGANIZING", errorMessage: null });
-      const queued = await queue.getJobs(["waiting"]);
+      const queued = await queue.pending();
       expect(queued.map((j) => j.data)).toContainEqual({ downloadJobId: job.id });
 
       await ctx.prisma.downloadJob.update({ where: { id: job.id }, data: { progress: 0.5, status: "DOWNLOADING" } });
       const early = await ctx.app.inject({ method: "POST", url: `/api/v1/downloads/${job.id}/organize`, cookies: admin });
       expect(early.statusCode).toBe(409);
-    } finally {
-      await queue.close();
     }
   });
 });

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "@hivelive/db";
+import { testDatabaseUrl } from "@hivelive/runtime/testing";
 import { ffmpegPaths, ffmpegStatus } from "@hivelive/media";
 import { loadWorkspaceEnv } from "@hivelive/shared/node";
 import type { MediaProbe } from "@hivelive/shared";
@@ -11,7 +12,7 @@ import { createProber } from "../src/processors/probe-media.js";
 
 loadWorkspaceEnv();
 const status = await ffmpegStatus();
-const prisma = createPrismaClient(process.env.DATABASE_URL_TEST);
+const prisma = createPrismaClient(testDatabaseUrl());
 const dir = mkdtempSync(join(tmpdir(), "hl-probe-"));
 const cacheRoot = join(dir, "cache");
 

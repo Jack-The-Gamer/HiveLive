@@ -23,6 +23,21 @@
         "OPENSUBTITLES_API_URL": "http://127.0.0.1:8095/opensubtitles/api/v1",
         "PREVIEW_DISCOVERY": "magnet-peers"
       }
+    },
+    {
+      "name": "hivelive-lite",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "lite"
+      ],
+      "port": 3100,
+      "env": {
+        "API_PORT": "3100",
+        "DATA_DIR": "./data/lite",
+        "MEDIA_ROOT": "./data/lite/media",
+        "CACHE_ROOT": "./data/lite/cache",
+        "PLUGINS_DIR": "./data/lite/plugins"
+      }
     }
   ]
 }

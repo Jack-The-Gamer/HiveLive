@@ -16,7 +16,7 @@ import type { RouteDeps } from "../app.js";
 
 type IdParams = { Params: { id: string } };
 
-export const libraryRoutes: FastifyPluginAsync<RouteDeps> = async (app, { library, metadata, guards, redis }) => {
+export const libraryRoutes: FastifyPluginAsync<RouteDeps> = async (app, { library, metadata, guards, kv }) => {
   app.get("/", { preHandler: guards.requireAuth }, (req) => library.list(req.user!.id, libraryQuerySchema.parse(req.query)));
 
   app.get<IdParams>("/:id", { preHandler: guards.requireAuth }, (req) => library.detail(req.params.id, req.user!.id));
@@ -44,7 +44,7 @@ export const libraryRoutes: FastifyPluginAsync<RouteDeps> = async (app, { librar
   app.post<IdParams>("/:id/match", { preHandler: guards.requireAdmin }, async (req) => {
     const { provider, externalId } = applyMatchSchema.parse(req.body);
     await metadata.apply(req.params.id, provider, externalId);
-    await publishEvent(redis, { type: "library:updated", libraryItemId: req.params.id });
+    await publishEvent(kv, { type: "library:updated", libraryItemId: req.params.id });
     return library.detail(req.params.id, req.user!.id);
   });
 

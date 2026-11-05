@@ -8,7 +8,10 @@ const envSchema = z.object({
   API_HOST: z.string().default("127.0.0.1"),
   API_PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-  REDIS_URL: z.string().min(1, "REDIS_URL is required"),
+  /** Required by the separate API and worker; lite mode (one process) runs without it. */
+  REDIS_URL: z.string().optional(),
+  /** Serve the built web app from this folder too (lite mode does; the Docker setup uses Caddy instead). */
+  WEB_ROOT: z.string().optional(),
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   SESSION_TTL_DAYS: z.coerce.number().positive().default(30),
   /** Set when the API sits behind a reverse proxy (Docker setup), so client IPs come from X-Forwarded-For. */
@@ -38,7 +41,9 @@ export interface Config {
   host: string;
   port: number;
   databaseUrl: string;
-  redisUrl: string;
+  redisUrl: string | null;
+  /** Built web app to serve, if any. */
+  webRoot: string | null;
   sessionCookieSecure: boolean;
   sessionTtlSeconds: number;
   /** Trust X-Forwarded-For (only safe when the API isn't directly reachable). */
@@ -77,7 +82,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: e.API_HOST,
     port: e.API_PORT,
     databaseUrl: e.DATABASE_URL,
-    redisUrl: e.REDIS_URL,
+    redisUrl: e.REDIS_URL || null,
+    webRoot: e.WEB_ROOT ? resolveDataPath(e.WEB_ROOT) : null,
     // Secure cookies by default in production; plain http://localhost needs them off.
     sessionCookieSecure: e.SESSION_COOKIE_SECURE ? e.SESSION_COOKIE_SECURE === "true" : e.NODE_ENV === "production",
     sessionTtlSeconds: Math.round(e.SESSION_TTL_DAYS * 86_400),

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename, extname } from "node:path";
-import type { Job } from "bullmq";
-import type { Redis } from "ioredis";
+import type { QueuedJob } from "@hivelive/runtime";
+import type { EventPublisher } from "@hivelive/shared/node";
 import {
   downloadViewInclude,
   toDownloadView,
@@ -22,7 +22,7 @@ export interface OrganizeJobData {
 
 export interface OrganizerDeps {
   prisma: PrismaClient;
-  redis: Redis;
+  events: EventPublisher;
   mediaRoot: string;
   log?: Pick<Console, "info" | "warn" | "error">;
   /** Called after an item gains files (metadata lookup hooks in here). */
@@ -43,11 +43,11 @@ interface Placed {
  * and records it in the library. Items only appear once their files are in place (§15).
  */
 export function createOrganizer(deps: OrganizerDeps) {
-  const { prisma, redis, mediaRoot, log = console } = deps;
+  const { prisma, events, mediaRoot, log = console } = deps;
 
   async function setJob(id: string, data: Prisma.DownloadJobUpdateInput) {
     const saved = await prisma.downloadJob.update({ where: { id }, data, include: downloadViewInclude });
-    await publishEvent(redis, { type: "download:updated", download: toDownloadView(saved) });
+    await publishEvent(events, { type: "download:updated", download: toDownloadView(saved) });
   }
 
   /** Same show/movie added before? Match on type + title (+ year when both sides know it). */
@@ -194,6 +194,6 @@ export function createOrganizer(deps: OrganizerDeps) {
 
   return {
     organize,
-    processor: (job: Job<OrganizeJobData>) => organize(job.data.downloadJobId),
+    processor: (job: QueuedJob<OrganizeJobData>) => organize(job.data.downloadJobId),
   };
 }

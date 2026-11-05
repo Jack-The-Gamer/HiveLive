@@ -1,4 +1,4 @@
-import type { Queue } from "bullmq";
+import type { JobQueue } from "@hivelive/runtime";
 import type { PrismaClient } from "@hivelive/db";
 import {
   AniListClient,
@@ -20,7 +20,7 @@ export interface MetadataServiceDeps {
   prisma: PrismaClient;
   secrets: SecretBox;
   providers: ReturnType<typeof providerUrls>;
-  enrichQueue: Pick<Queue<EnrichJobData>, "add" | "addBulk">;
+  enrichQueue: Pick<JobQueue<EnrichJobData>, "add" | "addBulk">;
   log: { info(msg: string): void; warn(msg: string): void };
 }
 

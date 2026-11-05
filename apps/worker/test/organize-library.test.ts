@@ -2,29 +2,28 @@ import { mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { Redis } from "ioredis";
+import { createTestKv, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { createPrismaClient, type DownloadJob } from "@hivelive/db";
 import { loadWorkspaceEnv } from "@hivelive/shared/node";
 import { createOrganizer } from "../src/processors/organize-library.js";
 import { sanitizeSegment } from "../src/library/naming.js";
 
 loadWorkspaceEnv();
-const prisma = createPrismaClient(process.env.DATABASE_URL_TEST);
-const redisUrl = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
-redisUrl.pathname = "/15";
-const redis = new Redis(redisUrl.toString());
+const prisma = createPrismaClient(testDatabaseUrl());
+/** Redis DB 15, or memory with HIVELIVE_TEST_RUNTIME=lite. */
+const kv = createTestKv();
 
 const tmp = mkdtempSync(join(tmpdir(), "hivelive-organize-"));
 const downloads = join(tmp, "downloads");
 const media = join(tmp, "media");
-const organizer = createOrganizer({ prisma, redis, mediaRoot: media, log: { info() {}, warn() {}, error() {} } });
+const organizer = createOrganizer({ prisma, events: kv, mediaRoot: media, log: { info() {}, warn() {}, error() {} } });
 
 let userId: string;
 
 afterAll(async () => {
   rmSync(tmp, { recursive: true, force: true });
   await prisma.$disconnect();
-  await redis.quit();
+  await kv.close();
 });
 
 beforeEach(async () => {

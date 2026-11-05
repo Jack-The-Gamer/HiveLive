@@ -334,3 +334,31 @@ model Plugin {
   installedAt DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 }
+
+/// Background jobs when HiveLive runs as a single process without Redis (lite mode). With Redis, BullMQ keeps them.
+model BackgroundJob {
+  id           String              @id @default(cuid())
+  queue        String
+  name         String
+  data         Json
+  status       BackgroundJobStatus @default(WAITING)
+  /// Not started before this.
+  runAt        DateTime            @default(now())
+  /// Repeating jobs: the schedule that made this one, and how often it repeats.
+  schedulerId  String?
+  everySeconds Int?
+  attempts     Int                 @default(0)
+  error        String?
+  createdAt    DateTime            @default(now())
+  finishedAt   DateTime?
+
+  @@index([queue, status, runAt])
+  @@index([schedulerId])
+}
+
+enum BackgroundJobStatus {
+  WAITING
+  ACTIVE
+  COMPLETED
+  FAILED
+}

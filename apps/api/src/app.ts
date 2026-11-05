@@ -1,8 +1,7 @@
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
-import { Queue } from "bullmq";
 import Fastify, { type FastifyInstance } from "fastify";
-import type { Redis } from "ioredis";
+import type { JobBackend, KeyValueStore } from "@hivelive/runtime";
 import type { PrismaClient } from "@hivelive/db";
 import { API_PREFIX, QUEUES, type CheckEpisodesJobData, type EnrichJobData, type ProbeJobData } from "@hivelive/shared";
 import { SecretBox } from "@hivelive/shared/node";
@@ -10,7 +9,9 @@ import { createAuthGuards } from "./auth/guard.js";
 import { SessionStore } from "./auth/session-store.js";
 import type { Config } from "./config.js";
 import { registerErrorHandling } from "./lib/errors.js";
+import { kvRateLimitStore } from "./lib/rate-limit-store.js";
 import { attachRealtime } from "./realtime.js";
+import { serveWeb } from "./web.js";
 import { authRoutes } from "./routes/auth.js";
 import { downloadRoutes } from "./routes/downloads.js";
 import { healthRoutes } from "./routes/health.js";
@@ -48,7 +49,10 @@ import { metadataSettingsRoutes } from "./routes/settings-metadata.js";
 export interface AppDeps {
   config: Config;
   prisma: PrismaClient;
-  redis: Redis;
+  /** Sessions, caches and realtime events (Redis, or memory in lite mode). */
+  kv: KeyValueStore;
+  /** Queues for the worker's jobs (BullMQ, or the database in lite mode). The caller closes both. */
+  jobs: JobBackend;
   /** Test hook: swap indexer adapters or timeouts. */
   indexerOptions?: Pick<IndexerServiceDeps, "adapters" | "timeoutMs">;
 }
@@ -83,13 +87,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Behind a proxy, rate limits must key on the real client IP, not the proxy's.
   const app = Fastify({ logger: loggerFor(deps.config.nodeEnv), trustProxy: deps.config.trustProxy });
 
-  registerErrorHandling(app);
+  registerErrorHandling(app, deps.config.webRoot ? await serveWeb(app, deps.config.webRoot) : undefined);
   app.decorateRequest("user", null);
 
   await app.register(cookie);
   await app.register(rateLimit, {
     global: false, // opt-in per route
-    redis: deps.redis,
+    // Lite mode (no Redis) counts in its in-memory store.
+    ...(deps.kv.redis ? { redis: deps.kv.redis } : { store: kvRateLimitStore(deps.kv, "hl:ratelimit:") }),
     nameSpace: "hl:ratelimit:",
     errorResponseBuilder: (_req, ctx) => ({
       statusCode: 429,
@@ -98,7 +103,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }),
   });
 
-  const sessions = new SessionStore(deps.redis, deps.config.sessionTtlSeconds);
+  const sessions = new SessionStore(deps.kv, deps.config.sessionTtlSeconds);
   const plugins = new PluginManager({
     dir: deps.config.pluginsDir,
     store: prismaPluginStore(deps.prisma),
@@ -109,17 +114,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const secrets = new SecretBox(deps.config.masterKey);
   const indexers = new IndexerService({
     prisma: deps.prisma,
-    redis: deps.redis,
+    kv: deps.kv,
     secrets,
     log: app.log,
     plugins,
     ...deps.indexerOptions,
   });
-  const organizeQueue = new Queue(QUEUES.organizeLibrary, { connection: deps.redis });
-  app.addHook("onClose", () => organizeQueue.close());
+  const organizeQueue = deps.jobs.queue<{ downloadJobId: string }>(QUEUES.organizeLibrary);
   const downloads = new DownloadService({
     prisma: deps.prisma,
-    redis: deps.redis,
+    kv: deps.kv,
     secrets,
     indexers,
     log: app.log,
@@ -131,8 +135,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     mediaRoot: deps.config.mediaRoot,
     apiUrl: deps.config.providers.openSubtitlesApi,
   });
-  const probeQueue = new Queue<ProbeJobData>(QUEUES.probeMedia, { connection: deps.redis });
-  app.addHook("onClose", () => probeQueue.close());
+  const probeQueue = deps.jobs.queue<ProbeJobData>(QUEUES.probeMedia);
   const hardware = new Hardware({ ...deps.config.hwAccel, log: app.log });
   if (deps.config.nodeEnv !== "test") hardware.warmUp();
   const playback = new PlaybackService({ prisma: deps.prisma, probeQueue, hardware });
@@ -155,9 +158,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   // Before the transcodes close (hooks run in reverse order of registration).
   app.addHook("onClose", () => previews.shutdown());
-  const tracking = new TrackingService({ prisma: deps.prisma, redis: deps.redis });
-  const checkQueue = new Queue<CheckEpisodesJobData>(QUEUES.checkEpisodes, { connection: deps.redis });
-  app.addHook("onClose", () => checkQueue.close());
+  const tracking = new TrackingService({ prisma: deps.prisma, kv: deps.kv });
+  const checkQueue = deps.jobs.queue<CheckEpisodesJobData>(QUEUES.checkEpisodes);
   const notifications = new NotificationService({
     prisma: deps.prisma,
     secrets,
@@ -167,8 +169,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     plugins,
   });
   const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback, tracking });
-  const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection: deps.redis });
-  app.addHook("onClose", () => enrichQueue.close());
+  const enrichQueue = deps.jobs.queue<EnrichJobData>(QUEUES.enrichMetadata);
   const metadata = new MetadataService({
     prisma: deps.prisma,
     secrets,
@@ -186,7 +187,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     library,
     metadata,
     images: new ImageCache(deps.config.imageCacheDir, deps.config.imageHosts),
-    discover: new DiscoverService({ prisma: deps.prisma, redis: deps.redis, metadata }),
+    discover: new DiscoverService({ prisma: deps.prisma, kv: deps.kv, metadata }),
     subtitles,
     playback,
     transcodes,
@@ -219,7 +220,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(pluginSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/plugins` });
   await app.register(playbackSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/playback` });
 
-  await attachRealtime(app, { redis: deps.redis, sessions });
+  await attachRealtime(app, { kv: deps.kv, sessions });
 
   return app;
 }

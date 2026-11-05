@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { Job } from "bullmq";
+import type { QueuedJob } from "@hivelive/runtime";
 import type { Prisma, PrismaClient } from "@hivelive/db";
 import { extractSubtitle, ffmpegStatus, probeFile } from "@hivelive/media";
 import { TEXT_SUBTITLE_CODECS, type ProbeJobData } from "@hivelive/shared";
@@ -71,5 +71,5 @@ export function createProber(deps: ProbeDeps) {
     }
   }
 
-  return { probe, processor: (job: Job<ProbeJobData>) => probe(job.data.mediaFileId) };
+  return { probe, processor: (job: QueuedJob<ProbeJobData>) => probe(job.data.mediaFileId) };
 }

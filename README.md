@@ -24,10 +24,12 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - following shows, with new-episode notifications in the app and by webhook
   - recommendations on Discover ("Because you watched…", genre rows)
 - **Phase 5, in progress:**
-  - done: Transmission as a second download client; plugins for indexers and notification channels; hardware-accelerated conversion
+  - done: Transmission as a second download client; plugins for indexers and notification channels; hardware-accelerated conversion; lite mode (one container, no Postgres or Redis)
   - next: NAS docs
 
-**Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
+**Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
+- **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
+- **[Lite mode](#lite-mode-one-container)** (`docker/docker-compose.lite.yml`): one container with no database server or Redis. For small NAS boxes and single-board computers, or to try HiveLive quickly.
 
 ## Install with Docker (recommended)
 
@@ -99,6 +101,28 @@ docker compose -f docker/docker-compose.yml up -d --build
 - `docker/.env`: `HIVELIVE_MASTER_KEY` decrypts your stored API keys and passwords
 - your `HIVELIVE_DATA` folder
 
+## Lite mode (one container)
+
+Everything in one process: the API, the worker and the web app. The database is [PGlite](https://pglite.dev) (Postgres compiled to WebAssembly, stored as files in your data folder), so it's the same schema and features as the standard setup. Redis isn't needed either.
+
+```bash
+docker compose -f docker/docker-compose.lite.yml up -d --build
+```
+
+Then open http://localhost:8080 and create the admin account.
+- **Settings:** none are required. It reads `docker/.env` if there is one, with the same `HIVELIVE_DATA`, `PUID`/`PGID`, `HIVELIVE_BIND`, `HIVELIVE_PORT`, `HW_ACCEL` and `EXTRA_PACKAGES` as the standard setup. Download clients, hardlinks and hardware acceleration work the same way (the GPU lines are under the `hivelive` service).
+- **The data folder** holds everything: `db/` (the database), `media/`, `downloads/`, `cache/`, `plugins/`, `sessions.json` (who's signed in), and `master.key`.
+- **`master.key`** is created on first start and decrypts your stored API keys and passwords. Back it up with the rest. To use your own key instead, set `HIVELIVE_MASTER_KEY`.
+- **Back up** by copying the data folder while the container is stopped (`docker compose -f docker/docker-compose.lite.yml stop`). Copying `db/` while it runs can give a broken copy.
+- **HTTPS:** put it behind your reverse proxy, then set `TRUST_PROXY=true` and `SESSION_COOKIE_SECURE=true` in `docker/.env`.
+
+**Standard or lite?**
+- **Lite** uses less memory and has one container to manage. Database queries share a CPU core with the rest of HiveLive, which suits a household.
+- **Standard** suits several people browsing and streaming at once, big libraries, and running the API and worker on separate machines.
+- **Moving** from one to the other isn't automated yet: the databases are separate. Library files can be shared, so a library can be re-imported by organizing it again.
+
+**From source:** `pnpm lite` builds the web app and starts lite mode on http://localhost:3000, with its database in `data/db`. It ignores `DATABASE_URL` and `REDIS_URL` from `.env`, so it never touches the development Postgres. `DATA_DIR` moves the data folder; `LITE_DATABASE_URL` can point it at a Postgres database instead (run `pnpm db:migrate` against it first). `pnpm dev:lite` is the same with hot reload, with the web app on :5173.
+
 ## Run from source (development)
 
 **Requirements:**
@@ -147,6 +171,8 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 | `pnpm test` | All tests (API/worker tests use a separate `hivelive_test` database and Redis DB 15) |
 | `pnpm test:unit` | Package tests only; no Postgres/Redis needed |
 | `pnpm test:integration` | API and worker tests against Postgres/Redis |
+| `pnpm test:lite` | API, worker and runtime tests in lite mode (PGlite in memory, no Redis); needs no Docker |
+| `pnpm lite` / `pnpm dev:lite` | Run lite mode (see [Lite mode](#lite-mode-one-container)) |
 | `pnpm test:linux` | All tests in a Linux container with FFmpeg, against the dev Postgres/Redis (needs `pnpm db:up`). Handy on Windows/macOS, or without a local FFmpeg; pass other pnpm args to run something else, e.g. `pnpm test:linux typecheck` |
 | `pnpm db:migrate` | Create/apply a migration after editing `packages/db/prisma/schema.prisma` |
 | `pnpm db:studio` | Browse the database in Prisma Studio |
@@ -320,7 +346,8 @@ Downloads are shared across the household: every signed-in user sees all of them
 ```
 apps/
   api/       Fastify REST API (auth, health; more routes per roadmap phase)
-  worker/    BullMQ background jobs (organize library, fetch metadata, ...)
+  worker/    Background jobs (organize library, fetch metadata, ...)
+  lite/      Lite mode: the API, worker and web app in one process
   web/       React + Vite + Tailwind single-page app
 packages/
   db/        Prisma schema, migrations, and client
@@ -329,8 +356,9 @@ packages/
   metadata-adapters/ TMDB and AniList clients, title matching, and the enrichment logic
   media/     FFmpeg: probing, HLS conversion, subtitle extraction
   plugins/   Plugin manager and sandbox (worker threads, checked fetch)
+  runtime/   Sessions/caches/events store and job queues: Redis + BullMQ, or memory + database (lite mode)
   shared/    Types and zod schemas shared by API and web
-docker/      Dev Compose stack (Postgres + Redis)
+docker/      Dev Compose stack (Postgres + Redis), and the standard and lite production stacks
 docs/        Concept, blueprint, and addenda
 examples/plugins/  Example plugins and how to write one
 ```
@@ -338,7 +366,8 @@ examples/plugins/  Example plugins and how to write one
 ## Differences from the blueprint so far
 
 - The Prisma schema lives in `packages/db` (not `apps/api/prisma`) so the API and worker share one client.
-- Login sessions are stored only in Redis, so there's no `Session` table.
+- Login sessions are stored only in Redis (in lite mode, in memory and `sessions.json`), so there's no `Session` table.
+- Lite mode uses PGlite (Postgres in WebAssembly) instead of SQLite, so it keeps the one Postgres schema, its migrations and Postgres-only features such as text arrays. Jobs are kept in a `BackgroundJob` table instead of an in-memory queue, so they survive restarts. Its migrations run on start from the same migration files, recorded in `_hivelive_migrations` (Prisma's migrate needs a database server).
 - Stored credentials use AES-256-GCM (Node's built-in crypto) instead of libsodium secretbox.
 - Prowlarr is searched through its own REST API rather than Torznab, so one entry covers all its indexers.
 - Download progress is polled by the worker (not the API), so finished downloads are noticed even with no browser open.

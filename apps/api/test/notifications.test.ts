@@ -1,14 +1,14 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Queue } from "bullmq";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { JobQueue } from "@hivelive/runtime";
 import { QUEUES, type LibraryItemDetail, type LibraryItemSummary, type NotificationsResponse } from "@hivelive/shared";
 import { createTestContext, type TestContext } from "./helpers.js";
 
 let ctx: TestContext;
 let admin: { hl_session: string };
 let adminId: string;
-let checkQueue: Queue;
+let checkQueue: JobQueue;
 const received: string[] = [];
 const hooks = createServer((req, res) => {
   let body = "";
@@ -22,13 +22,12 @@ let hookBase: string;
 
 beforeAll(async () => {
   ctx = await createTestContext({ env: { WEBHOOK_ALLOW_LOCALHOST: "true" } });
-  checkQueue = new Queue(QUEUES.checkEpisodes, { connection: ctx.redis });
+  checkQueue = ctx.jobs.queue(QUEUES.checkEpisodes);
   await new Promise<void>((r) => hooks.listen(0, "127.0.0.1", r));
   hookBase = `http://127.0.0.1:${(hooks.address() as AddressInfo).port}`;
 });
 afterAll(async () => {
   hooks.close();
-  await checkQueue.close();
   await ctx.close();
 });
 beforeEach(async () => {
@@ -58,11 +57,11 @@ async function seedShow() {
 describe("following", () => {
   it("follows a show, queues an episode check, and shows it on the title", async () => {
     const { item } = await seedShow();
-    await checkQueue.obliterate({ force: true });
+    await checkQueue.clear();
     expect((await req("PUT", `/notifications/follow/${item.id}`)).statusCode).toBe(204);
     expect((await req("PUT", `/notifications/follow/${item.id}`)).statusCode).toBe(204); // idempotent
     expect(await ctx.prisma.notificationRule.count()).toBe(1);
-    const jobs = await checkQueue.getJobs(["waiting", "delayed", "prioritized"]);
+    const jobs = await checkQueue.pending();
     expect(jobs.map((j) => j.data)).toContainEqual({ libraryItemId: item.id });
     expect(((await req("GET", `/library/${item.id}`)).json() as LibraryItemDetail).following).toBe(true);
     expect((await req("GET", "/notifications/follow")).json()).toEqual([{ id: item.id, title: "Severance", posterUrl: null, airingStatus: null }]);

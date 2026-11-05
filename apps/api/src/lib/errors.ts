@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from "fastify";
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import { issuesToFields, type ApiErrorBody } from "@hivelive/shared";
 
@@ -17,7 +17,10 @@ function body(code: string, message: string, fields?: Record<string, string>): A
   return { error: fields ? { code, message, fields } : { code, message } };
 }
 
-export function registerErrorHandling(app: FastifyInstance): void {
+/** Lets the served web app answer unknown non-API paths (see web.ts); returns true if it did. */
+export type NotFoundFallback = (req: FastifyRequest, reply: FastifyReply) => boolean;
+
+export function registerErrorHandling(app: FastifyInstance, fallback?: NotFoundFallback): void {
   app.setErrorHandler((err: FastifyError | ZodError | HttpError, req, reply) => {
     if (err instanceof ZodError) {
       return reply.code(400).send(body("VALIDATION_FAILED", "Some fields are invalid", issuesToFields(err.issues)));
@@ -34,6 +37,7 @@ export function registerErrorHandling(app: FastifyInstance): void {
   });
 
   app.setNotFoundHandler((req, reply) => {
+    if (fallback?.(req, reply)) return;
     reply.code(404).send(body("NOT_FOUND", `No route for ${req.method} ${req.url}`));
   });
 }

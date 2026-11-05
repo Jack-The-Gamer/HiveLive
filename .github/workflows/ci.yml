@@ -37,6 +37,8 @@ jobs:
             Windows) choco install ffmpeg -y --no-progress ;;
           esac
       - run: pnpm test:unit
+      # API and worker tests on lite mode (PGlite, no Redis): no containers, so this covers Windows too.
+      - run: pnpm test:lite
       - run: pnpm --filter @hivelive/web build
 
   # API + worker tests against real Postgres and Redis (service containers).
@@ -124,7 +126,17 @@ jobs:
           docker compose up -d --build --wait
           curl -fsS http://127.0.0.1:8080/api/v1/health
           curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'
+      - name: Build and start lite mode
+        working-directory: docker
+        run: |
+          # The container runs as PUID (1000); the runner is another user.
+          mkdir -p lite-data && chmod 777 lite-data
+          HIVELIVE_DATA=./lite-data HIVELIVE_PORT=8090 docker compose -f docker-compose.lite.yml up -d --build --wait
+          curl -fsS http://127.0.0.1:8090/api/v1/health
+          curl -fsS http://127.0.0.1:8090/setup | grep -q '<div id="root">'
       - name: Logs on failure
         if: failure()
         working-directory: docker
-        run: docker compose logs
+        run: |
+          docker compose logs
+          docker compose -f docker-compose.lite.yml logs

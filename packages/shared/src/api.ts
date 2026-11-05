@@ -29,6 +29,7 @@ export interface HealthResponse {
   status: "ok" | "degraded";
   checks: {
     database: boolean;
-    redis: boolean;
+    /** Absent in lite mode, which has no Redis. */
+    redis?: boolean;
   };
 }

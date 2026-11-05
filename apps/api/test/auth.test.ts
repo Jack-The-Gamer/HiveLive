@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { testRuntimeIsLite } from "@hivelive/runtime/testing";
 import { createTestContext, type TestContext } from "./helpers.js";
 
 const AUTH = "/api/v1/auth";
@@ -32,7 +33,9 @@ describe("health", () => {
   it("reports database and redis as up", async () => {
     const res = await ctx.app.inject({ method: "GET", url: "/api/v1/health" });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ status: "ok", checks: { database: true, redis: true } });
+    // Lite mode has no Redis to report.
+    const checks = testRuntimeIsLite() ? { database: true } : { database: true, redis: true };
+    expect(res.json()).toEqual({ status: "ok", checks });
   });
 });
 

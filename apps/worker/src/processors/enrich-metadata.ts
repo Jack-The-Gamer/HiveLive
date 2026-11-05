@@ -1,5 +1,5 @@
-import type { Job } from "bullmq";
-import type { Redis } from "ioredis";
+import type { QueuedJob } from "@hivelive/runtime";
+import type { EventPublisher } from "@hivelive/shared/node";
 import { MetadataError, type Enricher, type SubtitleService } from "@hivelive/metadata-adapters";
 import type { EnrichJobData } from "@hivelive/shared";
 import { publishEvent } from "@hivelive/shared/node";
@@ -10,11 +10,11 @@ import { publishEvent } from "@hivelive/shared/node";
  */
 export function enrichProcessor(
   enricher: Enricher,
-  redis: Redis,
+  events: EventPublisher,
   subtitles?: SubtitleService,
   log: Pick<Console, "info" | "warn"> = console,
 ) {
-  return async (job: Job<EnrichJobData>) => {
+  return async (job: QueuedJob<EnrichJobData>) => {
     const { libraryItemId } = job.data;
     await enricher.enrich(libraryItemId);
     if (subtitles) {
@@ -27,6 +27,6 @@ export function enrichProcessor(
       }
     }
     // Open library pages refresh to show the new poster/details.
-    await publishEvent(redis, { type: "library:updated", libraryItemId });
+    await publishEvent(events, { type: "library:updated", libraryItemId });
   };
 }

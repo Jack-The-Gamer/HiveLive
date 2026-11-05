@@ -95,8 +95,7 @@ describe("discover", () => {
   it("reports a provider outage on its row only", async () => {
     await saveTmdbKey();
     // Clear only the discover cache (flushing everything would also sign the member out).
-    const keys = await ctx.redis.keys("hl:discover:*");
-    if (keys.length) await ctx.redis.del(...keys);
+    await ctx.kv.del(...(await ctx.kv.keys("hl:discover:")));
     await mock.close();
     try {
       const { rows } = await discover();

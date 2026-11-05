@@ -1,4 +1,4 @@
-import type { Queue } from "bullmq";
+import type { JobQueue } from "@hivelive/runtime";
 import { notificationViewInclude, toNotificationView, type PrismaClient } from "@hivelive/db";
 import { cachedImageUrl, type FollowedShowView } from "@hivelive/shared";
 import type { CheckEpisodesJobData, NotificationSettingsView, NotificationsResponse, WebhookInput, WebhookType } from "@hivelive/shared";
@@ -20,7 +20,7 @@ export class NotificationService {
     private readonly deps: {
       prisma: PrismaClient;
       secrets: SecretBox;
-      checkQueue: Pick<Queue<CheckEpisodesJobData>, "add">;
+      checkQueue: Pick<JobQueue<CheckEpisodesJobData>, "add">;
       allowLocalhostWebhooks: boolean;
       publicUrl: string | null;
       plugins: PluginManager | null;

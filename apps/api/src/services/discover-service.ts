@@ -1,4 +1,4 @@
-import type { Redis } from "ioredis";
+import type { KeyValueStore } from "@hivelive/runtime";
 import type { MediaType, PrismaClient } from "@hivelive/db";
 import { MetadataError, type ProviderCandidate } from "@hivelive/metadata-adapters";
 import type { DiscoverItem, DiscoverResponse, DiscoverRow, RecommendedResponse } from "@hivelive/shared";
@@ -69,13 +69,13 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
  * titles up and picks a genre row. Nothing leaves the server except the provider lookups it already makes.
  */
 export class DiscoverService {
-  constructor(private readonly deps: { prisma: PrismaClient; redis: Redis; metadata: MetadataService }) {}
+  constructor(private readonly deps: { prisma: PrismaClient; kv: KeyValueStore; metadata: MetadataService }) {}
 
   private async cached<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
-    const hit = await this.deps.redis.get(key);
+    const hit = await this.deps.kv.get(key);
     if (hit) return JSON.parse(hit) as T;
     const value = await fn();
-    await this.deps.redis.set(key, JSON.stringify(value), "EX", ttl);
+    await this.deps.kv.set(key, JSON.stringify(value), ttl);
     return value;
   }
 
@@ -90,11 +90,11 @@ export class DiscoverService {
   /** One provider row, from the hourly cache when possible. Failures are reported, not cached. */
   private async row(id: ProviderRowId, keyVersion: string): Promise<RowResult> {
     const cacheKey = `hl:discover:${id}:${id === "trending-anime" ? "anilist" : keyVersion}`;
-    const hit = await this.deps.redis.get(cacheKey);
+    const hit = await this.deps.kv.get(cacheKey);
     if (hit) return JSON.parse(hit) as RowResult;
     try {
       const result = await this.fetchRow(id);
-      if (!result.needsTmdbKey) await this.deps.redis.set(cacheKey, JSON.stringify(result), "EX", CACHE_TTL_SECONDS);
+      if (!result.needsTmdbKey) await this.deps.kv.set(cacheKey, JSON.stringify(result), CACHE_TTL_SECONDS);
       return result;
     } catch (err) {
       if (!(err instanceof MetadataError)) throw err;

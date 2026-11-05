@@ -1,6 +1,5 @@
-import type { Queue } from "bullmq";
 import type { FastifyBaseLogger } from "fastify";
-import type { Redis } from "ioredis";
+import type { JobQueue, KeyValueStore } from "@hivelive/runtime";
 import { downloadViewInclude, toDownloadView, type DownloadClientConfig, type PrismaClient } from "@hivelive/db";
 import { publishEvent, type SecretBox } from "@hivelive/shared/node";
 import {
@@ -25,12 +24,12 @@ type ClientInput = z.output<typeof downloadClientInputSchema>;
 
 export interface DownloadServiceDeps {
   prisma: PrismaClient;
-  redis: Redis;
+  kv: KeyValueStore;
   secrets: SecretBox;
   indexers: IndexerService;
   log: FastifyBaseLogger;
-  /** BullMQ organize-library queue (the worker consumes it). */
-  organizeQueue: Pick<Queue, "add">;
+  /** organize-library queue (the worker consumes it). */
+  organizeQueue: Pick<JobQueue<{ downloadJobId: string }>, "add">;
 }
 
 /** Turns download-client failures into a 502 whose message the user can act on. */
@@ -49,7 +48,7 @@ export class DownloadService {
   constructor(private readonly deps: DownloadServiceDeps) {}
 
   private publish(event: ServerEvent): Promise<void> {
-    return publishEvent(this.deps.redis, event);
+    return publishEvent(this.deps.kv, event);
   }
 
   // ---- client settings ----

@@ -1,4 +1,4 @@
-import type { Queue } from "bullmq";
+import type { JobQueue } from "@hivelive/runtime";
 import type { MediaFile, Prisma, PrismaClient } from "@hivelive/db";
 import { ffmpegStatus, probeFile } from "@hivelive/media";
 import type { Hardware } from "./hardware.js";
@@ -18,7 +18,7 @@ import {
 /** Probing on demand, playback decisions, and what the player needs to know about a file's streams. */
 export class PlaybackService {
   constructor(
-    private readonly deps: { prisma: PrismaClient; probeQueue: Pick<Queue<ProbeJobData>, "add">; hardware?: Hardware },
+    private readonly deps: { prisma: PrismaClient; probeQueue: Pick<JobQueue<ProbeJobData>, "add">; hardware?: Hardware },
   ) {}
 
   async support(): Promise<PlaybackSupport> {

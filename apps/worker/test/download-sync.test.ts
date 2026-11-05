@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Redis } from "ioredis";
+import { createTestKv, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { createPrismaClient, type DownloadJob } from "@hivelive/db";
 import type { ServerEvent } from "@hivelive/shared";
 import { EVENTS_CHANNEL, loadWorkspaceEnv, SecretBox } from "@hivelive/shared/node";
@@ -7,10 +7,9 @@ import { startMockQbittorrent } from "../../../scripts/mock-qbittorrent.mjs";
 import { createDownloadSync } from "../src/download-sync.js";
 
 loadWorkspaceEnv();
-const prisma = createPrismaClient(process.env.DATABASE_URL_TEST);
-const redisUrl = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
-redisUrl.pathname = "/15";
-const redis = new Redis(redisUrl.toString());
+const prisma = createPrismaClient(testDatabaseUrl());
+/** Redis DB 15, or memory with HIVELIVE_TEST_RUNTIME=lite. */
+const kv = createTestKv();
 const secrets = new SecretBox(Buffer.alloc(32, 9));
 
 const HASH = "f".repeat(40);
@@ -23,7 +22,7 @@ const completed: DownloadJob[] = [];
 const syncErrors: string[] = [];
 const sync = createDownloadSync({
   prisma,
-  redis,
+  events: kv,
   secrets,
   log: { info: () => {}, error: (m: string) => void syncErrors.push(m) },
   onCompleted: async (job) => void completed.push(job),
@@ -40,7 +39,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await qbit.close();
   await prisma.$disconnect();
-  await redis.quit();
+  await kv.close();
 });
 beforeEach(async () => {
   await prisma.$executeRawUnsafe('TRUNCATE TABLE "User", "DownloadClientConfig" CASCADE');
@@ -78,10 +77,8 @@ describe("download sync", () => {
     const job = await createJob();
     await addTorrent(`magnet:?xt=urn:btih:${HASH}&dn=Sintel`, ["hivelive", `hivelive-${job.id}`]);
 
-    const subscriber = redis.duplicate();
     const events: ServerEvent[] = [];
-    await subscriber.subscribe(EVENTS_CHANNEL);
-    subscriber.on("message", (_c, m) => events.push(JSON.parse(m)));
+    const unsubscribe = await kv.subscribe(EVENTS_CHANNEL, (m) => events.push(JSON.parse(m) as ServerEvent));
 
     try {
       await sync.tick();
@@ -104,7 +101,7 @@ describe("download sync", () => {
       const last = events.at(-1);
       expect(last?.type === "download:updated" && last.download.status).toBe("SEEDING");
     } finally {
-      await subscriber.quit();
+      await unsubscribe();
     }
   });
 

@@ -1,4 +1,4 @@
-import type { Redis } from "ioredis";
+import type { KeyValueStore } from "@hivelive/runtime";
 import type { PrismaClient, WatchProgress } from "@hivelive/db";
 import {
   isResumable,
@@ -41,10 +41,10 @@ interface OrderedEpisode {
  * on the library item, episodes on the episode (blueprint §6: two optional keys on WatchProgress).
  */
 export class TrackingService {
-  constructor(private readonly deps: { prisma: PrismaClient; redis: Redis }) {}
+  constructor(private readonly deps: { prisma: PrismaClient; kv: KeyValueStore }) {}
 
   private async publish(userId: string, libraryItemId: string, episodeId: string | null) {
-    await publishEvent(this.deps.redis, { type: "watch:updated", userId, libraryItemId, episodeId });
+    await publishEvent(this.deps.kv, { type: "watch:updated", userId, libraryItemId, episodeId });
   }
 
   // ---- writes ----

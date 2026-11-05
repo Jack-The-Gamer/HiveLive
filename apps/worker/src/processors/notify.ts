@@ -1,5 +1,5 @@
-import type { Job } from "bullmq";
-import type { Redis } from "ioredis";
+import type { QueuedJob } from "@hivelive/runtime";
+import type { EventPublisher } from "@hivelive/shared/node";
 import { notificationViewInclude, Prisma, toNotificationView, type PrismaClient } from "@hivelive/db";
 import type { EpisodeSync } from "@hivelive/metadata-adapters";
 import type { CheckEpisodesJobData, NotificationKind, NotificationView } from "@hivelive/shared";
@@ -8,7 +8,7 @@ import { deliverNotification, type PluginManager } from "@hivelive/plugins";
 
 export interface NotifierDeps {
   prisma: PrismaClient;
-  redis: Redis;
+  events: EventPublisher;
   secrets: SecretBox;
   sync: EpisodeSync;
   /** e.g. https://hivelive.example.com, for links in webhook messages. */
@@ -42,7 +42,7 @@ export function createNotifier(deps: NotifierDeps) {
   }
 
   async function deliver(userId: string, view: NotificationView): Promise<void> {
-    await publishEvent(deps.redis, { type: "notification:new", userId, notification: view });
+    await publishEvent(deps.events, { type: "notification:new", userId, notification: view });
     const settings = await prisma.notificationSettings.findUnique({ where: { userId } });
     if (!settings) return;
     try {
@@ -140,7 +140,7 @@ export function createNotifier(deps: NotifierDeps) {
     return { shows: ids.length, sent };
   }
 
-  const processor = async (job: Job<CheckEpisodesJobData>) => check(job.data.libraryItemId);
+  const processor = async (job: QueuedJob<CheckEpisodesJobData>) => check(job.data.libraryItemId);
 
   return { check, notifyAired, episodesAdded, processor };
 }
