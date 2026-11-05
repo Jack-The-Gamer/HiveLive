@@ -49,7 +49,7 @@ model User {
 model IndexerConfig {
   id        String   @id @default(cuid())
   name      String
-  /// "jackett" | "prowlarr" | "torznab-generic" | plugin id
+  /// "jackett" | "prowlarr" | "torznab" | plugin id
   type      String
   baseUrl   String
   /// Encrypted at rest with HIVELIVE_MASTER_KEY.

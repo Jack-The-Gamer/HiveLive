@@ -8,6 +8,9 @@ const envSchema = z.object({
   REDIS_URL: z.string().min(1, "REDIS_URL is required"),
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   SESSION_TTL_DAYS: z.coerce.number().positive().default(30),
+  HIVELIVE_MASTER_KEY: z
+    .string({ error: "HIVELIVE_MASTER_KEY is required" })
+    .refine((v) => Buffer.from(v, "base64").length === 32, "HIVELIVE_MASTER_KEY must be 32 bytes, base64-encoded"),
 });
 
 export interface Config {
@@ -18,6 +21,8 @@ export interface Config {
   redisUrl: string;
   sessionCookieSecure: boolean;
   sessionTtlSeconds: number;
+  /** 32-byte key for encrypting stored credentials. */
+  masterKey: Buffer;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -36,5 +41,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // Secure cookies by default in production; plain http://localhost needs them off.
     sessionCookieSecure: e.SESSION_COOKIE_SECURE ? e.SESSION_COOKIE_SECURE === "true" : e.NODE_ENV === "production",
     sessionTtlSeconds: Math.round(e.SESSION_TTL_DAYS * 86_400),
+    masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
   };
 }

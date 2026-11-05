@@ -8,19 +8,27 @@ import { createAuthGuards } from "./auth/guard.js";
 import { SessionStore } from "./auth/session-store.js";
 import type { Config } from "./config.js";
 import { registerErrorHandling } from "./lib/errors.js";
+import { SecretBox } from "./lib/secret-box.js";
 import { authRoutes } from "./routes/auth.js";
 import { healthRoutes } from "./routes/health.js";
+import { searchRoutes } from "./routes/search.js";
+import { indexerSettingsRoutes } from "./routes/settings-indexers.js";
+import { IndexerService, type IndexerServiceDeps } from "./services/indexer-service.js";
 
 export interface AppDeps {
   config: Config;
   prisma: PrismaClient;
   redis: Redis;
+  /** Test hook: swap indexer adapters or timeouts. */
+  indexerOptions?: Pick<IndexerServiceDeps, "adapters" | "timeoutMs">;
 }
 
 /** Everything a route plugin can use, passed in as plugin options. */
 export interface RouteDeps extends AppDeps {
   sessions: SessionStore;
   guards: ReturnType<typeof createAuthGuards>;
+  secrets: SecretBox;
+  indexers: IndexerService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -48,10 +56,26 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   const sessions = new SessionStore(deps.redis, deps.config.sessionTtlSeconds);
-  const routeDeps: RouteDeps = { ...deps, sessions, guards: createAuthGuards(deps.prisma, sessions) };
+  const secrets = new SecretBox(deps.config.masterKey);
+  const indexers = new IndexerService({
+    prisma: deps.prisma,
+    redis: deps.redis,
+    secrets,
+    log: app.log,
+    ...deps.indexerOptions,
+  });
+  const routeDeps: RouteDeps = {
+    ...deps,
+    sessions,
+    guards: createAuthGuards(deps.prisma, sessions),
+    secrets,
+    indexers,
+  };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
   await app.register(authRoutes, { ...routeDeps, prefix: `${API_PREFIX}/auth` });
+  await app.register(searchRoutes, { ...routeDeps, prefix: `${API_PREFIX}/search` });
+  await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
 
   return app;
 }

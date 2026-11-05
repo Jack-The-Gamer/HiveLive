@@ -2,8 +2,13 @@ import {
   API_PREFIX,
   type ApiErrorBody,
   type AuthStatus,
+  type IndexerInput,
+  type IndexerTestResult,
+  type IndexerUpdate,
+  type IndexerView,
   type LoginRequest,
   type PublicUser,
+  type SearchResponse,
   type SetupRequest,
 } from "@hivelive/shared";
 
@@ -46,4 +51,15 @@ export const api = {
   login: (input: LoginRequest) => request<{ user: PublicUser }>("POST", "/auth/login", input),
   setup: (input: SetupRequest) => request<{ user: PublicUser }>("POST", "/auth/setup", input),
   logout: () => request<void>("POST", "/auth/logout"),
+
+  search: (query: URLSearchParams) => request<SearchResponse>("GET", `/search?${query}`),
+
+  indexers: {
+    list: () => request<IndexerView[]>("GET", "/settings/indexers"),
+    create: (input: IndexerInput) => request<IndexerView>("POST", "/settings/indexers", input),
+    update: (id: string, input: IndexerUpdate) => request<IndexerView>("PATCH", `/settings/indexers/${id}`, input),
+    remove: (id: string) => request<void>("DELETE", `/settings/indexers/${id}`),
+    test: (input: IndexerInput) => request<IndexerTestResult>("POST", "/settings/indexers/test", input),
+    testSaved: (id: string) => request<IndexerTestResult>("POST", `/settings/indexers/${id}/test`),
+  },
 };

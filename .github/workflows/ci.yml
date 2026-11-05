@@ -27,6 +27,8 @@ jobs:
       DATABASE_URL: postgresql://hivelive:ci-password@localhost:5432/hivelive
       DATABASE_URL_TEST: postgresql://hivelive:ci-password@localhost:5432/hivelive_test
       REDIS_URL: redis://localhost:6379
+      # Throwaway key for CI only (32 zero bytes).
+      HIVELIVE_MASTER_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

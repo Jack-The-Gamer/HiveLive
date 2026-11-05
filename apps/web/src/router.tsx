@@ -1,9 +1,11 @@
-import { Compass, Download, Library, Search, Settings } from "lucide-react";
+import { Compass, Download, Library } from "lucide-react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { AppLayout } from "./components/AppLayout";
 import { GuestOnly, RequireAuth } from "./components/RouteGuards";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { LoginPage } from "./pages/LoginPage";
+import { SearchPage } from "./pages/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 
 export const router = createBrowserRouter([
@@ -32,17 +34,7 @@ export const router = createBrowserRouter([
               />
             ),
           },
-          {
-            path: "/search",
-            element: (
-              <ComingSoonPage
-                title="Search"
-                icon={Search}
-                phase="Phase 1"
-                description="Search once across every indexer you've connected through Jackett or Prowlarr, then stream or add to your library."
-              />
-            ),
-          },
+          { path: "/search", element: <SearchPage /> },
           {
             path: "/library",
             element: (
@@ -65,17 +57,7 @@ export const router = createBrowserRouter([
               />
             ),
           },
-          {
-            path: "/settings",
-            element: (
-              <ComingSoonPage
-                title="Settings"
-                icon={Settings}
-                phase="Phase 1"
-                description="Connect indexers, your download client and metadata API keys, and manage who can use this server."
-              />
-            ),
-          },
+          { path: "/settings", element: <SettingsPage /> },
         ],
       },
     ],

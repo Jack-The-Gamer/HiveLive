@@ -13,6 +13,7 @@
     "@fastify/cookie": "^11.0.2",
     "@fastify/rate-limit": "^10.3.0",
     "@hivelive/db": "workspace:*",
+    "@hivelive/indexer-adapters": "workspace:*",
     "@hivelive/shared": "workspace:*",
     "@node-rs/argon2": "^2.0.2",
     "fastify": "^5.6.1",
