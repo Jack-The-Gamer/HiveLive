@@ -7,7 +7,7 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
 - **Phase 1 is complete:**
   - foundations: login and first-run setup
   - indexer settings (Jackett, Prowlarr, generic Torznab) and unified search
-  - qBittorrent downloads with live progress
+  - qBittorrent (and, since Phase 5, Transmission) downloads with live progress
   - automatic organizing into the library
   - Library and title pages
   - browser playback with seeking
@@ -23,7 +23,9 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - resume where you left off, Continue Watching, watched marks, Up next between episodes, and favorites
   - following shows, with new-episode notifications in the app and by webhook
   - recommendations on Discover ("Because you watched…", genre rows)
-- **Next, Phase 5:** the plugin system and a Transmission adapter.
+- **Phase 5, in progress:**
+  - done: Transmission as a second download client
+  - next: the plugin system, hardware-accelerated conversion, NAS docs
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -69,9 +71,10 @@ The commands are the same in PowerShell, cmd, bash and zsh.
 - **Streaming while downloading** runs inside `api`. It connects to peers on its own (outgoing only by default). To also accept incoming peers, set `PREVIEW_TORRENT_PORT` in `docker/.env` and uncomment the matching `ports` lines under `api` in the compose file.
 - **`postgres`, `redis`:** internal only, never exposed.
 
-**qBittorrent:**
-- **Same compose file:** uncomment the `qbittorrent` service in it, then use `http://qbittorrent:8080` and save path `/data/downloads`.
+**Download client** (qBittorrent or Transmission):
+- **qBittorrent in the same compose file:** uncomment the `qbittorrent` service in it, then use `http://qbittorrent:8080` and save path `/data/downloads`.
 - **Elsewhere:** point it at the same `downloads/` folder, and add a path mapping in Settings if it reports different paths. For example, qBittorrent's `/downloads` is HiveLive's `/data/downloads`.
+- **Transmission:** choose it under **Settings → Download client** and use its remote-access address (usually `http://host:9091`). Turn on remote access in its preferences (or `rpc-enabled` in `settings.json`); if HiveLive runs on another machine, allow it in `rpc-whitelist` or turn on a username and password. HiveLive's tags become Transmission labels, which need Transmission 3.0 or newer.
 
 **Hardlinks:** keep `media/` and `downloads/` inside the one `HIVELIVE_DATA` folder. Hardlinks only work within a single mount, and otherwise every file gets copied.
 
@@ -144,6 +147,7 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 | `pnpm docker:up` / `pnpm docker:down` | Start/stop the production Docker stack |
 | `pnpm mock:indexer` | Fake Torznab indexer for trying Search without Jackett (see below) |
 | `pnpm mock:qbittorrent` | Fake qBittorrent for trying Downloads without a real client (see below) |
+| `pnpm mock:transmission` | Fake Transmission, the same but on port 9091 |
 | `pnpm mock:metadata` | Fake TMDB + AniList + OpenSubtitles on port 8095 (see below) |
 | `pnpm mock:seeder` | Shares local videos over BitTorrent, for trying Stream (see below) |
 
@@ -162,6 +166,7 @@ The mocks run until you stop them (Ctrl+C), and nothing is actually downloaded.
 - **`pnpm mock:qbittorrent`:** a fake qBittorrent whose downloads count up to 100% over a minute.
   - In **Settings → Download client**, use URL `http://127.0.0.1:8089`, username `admin`, password `adminadmin`.
   - Then click **Download** on a search result and watch **Downloads**.
+- **`pnpm mock:transmission`:** the same for Transmission: choose **Transmission**, URL `http://127.0.0.1:9091`, username `admin`, password `adminadmin`. It takes `--sample` and `--duration` like the qBittorrent mock.
 
 To go all the way to the Library and the player, the mock needs to create real files. First make a short test video with ffmpeg:
 
@@ -266,8 +271,8 @@ Everything here is per user: each person in the household has their own progress
 
 ### How downloads flow
 
-1. **Download** on a search result sends the magnet or .torrent link to qBittorrent, tagged `hivelive`.
-2. The worker checks qBittorrent every 2 seconds and saves progress to the database.
+1. **Download** on a search result sends the magnet or .torrent link to the download client, tagged (or labelled, in Transmission) `hivelive`.
+2. The worker checks the client every 2 seconds and saves progress to the database.
 3. Each change is published on Redis; the API relays it to open browsers over Socket.IO (`/socket.io`).
 4. When a download finishes, the worker's `organize-library` job:
    - reads the title, year and season/episode from the release name
@@ -295,7 +300,7 @@ apps/
 packages/
   db/        Prisma schema, migrations, and client
   indexer-adapters/  Jackett, Prowlarr and Torznab clients (plugin interface, blueprint §11)
-  torrent-clients/   qBittorrent Web API client (Transmission later)
+  torrent-clients/   qBittorrent and Transmission clients, and the WebTorrent engine for streaming while downloading
   metadata-adapters/ TMDB and AniList clients, title matching, and the enrichment logic
   media/     FFmpeg: probing, HLS conversion, subtitle extraction
   shared/    Types and zod schemas shared by API and web

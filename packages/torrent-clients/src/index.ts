@@ -1,14 +1,18 @@
 import type { DownloadClientType } from "@hivelive/shared";
 import { QBittorrentClient } from "./qbittorrent.js";
+import { TransmissionClient } from "./transmission.js";
 import type { TorrentClient, TorrentClientConfig } from "./types.js";
 
 export * from "./types.js";
 export { QBittorrentClient, qbStateToStatus } from "./qbittorrent.js";
+export { TransmissionClient, trStatusToStatus } from "./transmission.js";
 
 export function createTorrentClient(type: DownloadClientType | string, config: TorrentClientConfig): TorrentClient {
   switch (type) {
     case "qbittorrent":
       return new QBittorrentClient(config);
+    case "transmission":
+      return new TransmissionClient(config);
     default:
       throw new Error(`Unsupported download client "${type}"`);
   }

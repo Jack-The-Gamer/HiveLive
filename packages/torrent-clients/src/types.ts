@@ -32,7 +32,7 @@ export interface AddTorrentOptions {
   savePath?: string | null;
 }
 
-/** Download-client adapter interface (qBittorrent now, Transmission in a later phase). */
+/** Download-client adapter interface (blueprint §5.2 TorrentService): qBittorrent and Transmission. */
 export interface TorrentClient {
   /** Resolves with the client version if reachable and the login works. */
   test(): Promise<{ version: string }>;

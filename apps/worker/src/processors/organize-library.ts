@@ -139,14 +139,14 @@ export function createOrganizer(deps: OrganizerDeps) {
     if (!job) return; // removed in the meantime
 
     try {
-      if (!job.downloadedPath) throw new OrganizeError("qBittorrent didn't report where it saved the files");
+      if (!job.downloadedPath) throw new OrganizeError("The download client didn't report where it saved the files");
       await setJob(job.id, { status: "ORGANIZING", errorMessage: null });
 
       const client = await prisma.downloadClientConfig.findFirst({ where: { isDefault: true } });
       const localPath = mapRemotePath(job.downloadedPath, client);
       if (!existsSync(localPath)) {
         throw new OrganizeError(
-          `HiveLive can't see the download at ${localPath}. If qBittorrent runs in Docker or on another machine, add a path mapping in Settings → Download client.`,
+          `HiveLive can't see the download at ${localPath}. If the download client runs in Docker or on another machine, add a path mapping in Settings → Download client.`,
         );
       }
 

@@ -16,7 +16,7 @@ import type {
   DownloadView,
   ServerEvent,
 } from "@hivelive/shared";
-import { downloadClientInputSchema } from "@hivelive/shared";
+import { DOWNLOAD_CLIENT_TYPES, downloadClientInputSchema, type DownloadClientType } from "@hivelive/shared";
 import type { z } from "zod";
 import { HttpError } from "../lib/errors.js";
 import type { IndexerService, StoredResult } from "./indexer-service.js";
@@ -59,8 +59,9 @@ export class DownloadService {
   }
 
   toClientView(c: DownloadClientConfig): DownloadClientView {
+    const type = (DOWNLOAD_CLIENT_TYPES as readonly string[]).includes(c.type) ? (c.type as DownloadClientType) : "qbittorrent";
     return {
-      type: "qbittorrent",
+      type,
       baseUrl: c.baseUrl,
       username: c.usernameEnc ? this.deps.secrets.decrypt(c.usernameEnc) : null,
       hasPassword: c.passwordEnc !== null,
@@ -121,7 +122,7 @@ export class DownloadService {
   private async client(): Promise<TorrentClient> {
     const config = await this.getConfig();
     if (!config) {
-      throw new HttpError(409, "NO_DOWNLOAD_CLIENT", "No download client is set up yet. An admin can add qBittorrent in Settings.");
+      throw new HttpError(409, "NO_DOWNLOAD_CLIENT", "No download client is set up yet. An admin can add qBittorrent or Transmission in Settings.");
     }
     const key = `${config.id}:${config.updatedAt.getTime()}`;
     if (this.cachedClient?.key !== key) {

@@ -127,6 +127,6 @@ describe("download sync", () => {
     expect((await prisma.downloadJob.findUniqueOrThrow({ where: { id: fresh.id } })).status).toBe("QUEUED");
     const failed = await prisma.downloadJob.findUniqueOrThrow({ where: { id: old.id } });
     expect(failed.status).toBe("FAILED");
-    expect(failed.errorMessage).toMatch(/removed from qBittorrent/);
+    expect(failed.errorMessage).toMatch(/removed from the download client/);
   });
 });

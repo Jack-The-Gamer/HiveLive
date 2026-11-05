@@ -25,7 +25,8 @@
     "mock:indexer": "node scripts/mock-indexer.mjs",
     "mock:qbittorrent": "node scripts/mock-qbittorrent.mjs",
     "mock:metadata": "node scripts/mock-metadata.mjs",
-    "mock:seeder": "node scripts/mock-seeder.mjs"
+    "mock:seeder": "node scripts/mock-seeder.mjs",
+    "mock:transmission": "node scripts/mock-transmission.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.7.2",

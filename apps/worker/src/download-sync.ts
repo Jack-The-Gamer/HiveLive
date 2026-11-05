@@ -46,7 +46,7 @@ function fromTorrent(job: DownloadJob, t: TorrentInfo): JobUpdate {
     eta: downloading ? clampInt(t.eta) : null,
     sizeBytes: t.sizeBytes ? BigInt(t.sizeBytes) : job.sizeBytes,
     downloadedPath: t.contentPath,
-    errorMessage: t.status === "FAILED" ? `qBittorrent reports the torrent as "${t.rawState}"` : null,
+    errorMessage: t.status === "FAILED" ? `The download client reports the torrent as "${t.rawState}"` : null,
   };
 }
 
@@ -125,8 +125,8 @@ export function createDownloadSync(deps: DownloadSyncDeps) {
             downloadSpeed: null,
             eta: null,
             errorMessage: job.clientJobId
-              ? "This torrent was removed from qBittorrent outside HiveLive"
-              : "qBittorrent never picked up this torrent",
+              ? "This torrent was removed from the download client outside HiveLive"
+              : "The download client never picked up this torrent",
           });
         }
       }

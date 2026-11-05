@@ -372,7 +372,7 @@ export function LibraryItemPage() {
 
       {confirming && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-sm">
-          <span className="mr-auto text-zinc-400">Remove from the library? The original download in qBittorrent is never touched.</span>
+          <span className="mr-auto text-zinc-400">Remove from the library? The original download in your download client is never touched.</span>
           <Button variant="ghost" className="px-3 py-1.5" onClick={() => setConfirming(false)}>
             Cancel
           </Button>

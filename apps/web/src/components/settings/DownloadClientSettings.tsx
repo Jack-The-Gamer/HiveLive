@@ -1,10 +1,33 @@
 import { useState, type FormEvent } from "react";
-import { downloadClientInputSchema, issuesToFields, type DownloadClientInput } from "@hivelive/shared";
-import { Button, FormAlert, TextField } from "../ui";
+import {
+  DOWNLOAD_CLIENT_LABELS,
+  DOWNLOAD_CLIENT_TYPES,
+  downloadClientInputSchema,
+  issuesToFields,
+  type DownloadClientInput,
+  type DownloadClientType,
+} from "@hivelive/shared";
+import { Button, FormAlert, SelectField, TextField } from "../ui";
 import { useDownloadClientSettings, useRemoveDownloadClient, useSaveDownloadClient } from "../../hooks/useDownloads";
 import { api, ApiError } from "../../lib/api";
 
 type Status = { kind: "idle" } | { kind: "ok"; text: string } | { kind: "error"; text: string };
+
+/** What differs between clients in this form. */
+const COPY: Record<DownloadClientType, { setup: string; urlLabel: string; urlPlaceholder: string; noLogin: string }> = {
+  qbittorrent: {
+    setup: "Turn on its Web UI under Tools → Options → Web UI.",
+    urlLabel: "qBittorrent Web UI URL",
+    urlPlaceholder: "http://localhost:8080",
+    noLogin: "Leave blank if qBittorrent skips login for this machine.",
+  },
+  transmission: {
+    setup: "Turn on remote access under Edit → Preferences → Remote (or rpc-enabled in its settings.json).",
+    urlLabel: "Transmission address",
+    urlPlaceholder: "http://localhost:9091",
+    noLogin: "Leave blank if Transmission doesn't ask for one (its default).",
+  },
+};
 
 export function DownloadClientSettings() {
   const { data, isPending } = useDownloadClientSettings();
@@ -14,16 +37,26 @@ export function DownloadClientSettings() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [testing, setTesting] = useState(false);
   const client = data?.client ?? null;
+  const [type, setType] = useState<DownloadClientType>(client?.type ?? "qbittorrent");
+  // Follow the saved type once it loads.
+  const [loadedType, setLoadedType] = useState<DownloadClientType | null>(null);
+  if (client && loadedType !== client.type) {
+    setLoadedType(client.type);
+    setType(client.type);
+  }
+  const name = DOWNLOAD_CLIENT_LABELS[type];
+  const copy = COPY[type];
 
   function read(form: HTMLFormElement): DownloadClientInput | null {
     const f = new FormData(form);
     const password = String(f.get("password") ?? "");
     const parsed = downloadClientInputSchema.safeParse({
-      type: "qbittorrent",
+      type,
       baseUrl: f.get("baseUrl"),
       username: String(f.get("username") ?? ""),
       // Blank keeps the saved password. (Without a username it isn't used anyway.)
-      password: password || (client?.hasPassword ? undefined : ""),
+      // Switching clients drops the old client's password unless a new one is typed.
+      password: password || (client?.hasPassword && client.type === type ? undefined : ""),
       savePath: String(f.get("savePath") ?? ""),
       remotePath: String(f.get("remotePath") ?? ""),
       localPath: String(f.get("localPath") ?? ""),
@@ -49,7 +82,7 @@ export function DownloadClientSettings() {
     setTesting(true);
     try {
       const { version } = await api.downloadClient.test(input);
-      setStatus({ kind: "ok", text: `Connected to qBittorrent ${version}.` });
+      setStatus({ kind: "ok", text: `Connected to ${name} ${version}.` });
     } catch (err) {
       setStatus({ kind: "error", text: err instanceof ApiError ? err.message : "Couldn't reach the server" });
       if (action !== "force") return;
@@ -69,8 +102,8 @@ export function DownloadClientSettings() {
           Download client
         </h2>
         <p className="text-sm text-zinc-400">
-          HiveLive hands downloads to your qBittorrent, which does the downloading and seeding. Turn on its Web UI under
-          Tools → Options → Web UI.
+          HiveLive hands downloads to your download client (qBittorrent or Transmission), which does the downloading and
+          seeding. {copy.setup}
         </p>
       </div>
 
@@ -84,11 +117,25 @@ export function DownloadClientSettings() {
           noValidate
           className="space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5"
         >
+          <SelectField
+            label="Client"
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value as DownloadClientType);
+              setStatus({ kind: "idle" });
+            }}
+          >
+            {DOWNLOAD_CLIENT_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {DOWNLOAD_CLIENT_LABELS[t]}
+              </option>
+            ))}
+          </SelectField>
           <TextField
-            label="qBittorrent Web UI URL"
+            label={copy.urlLabel}
             name="baseUrl"
             type="url"
-            placeholder="http://localhost:8080"
+            placeholder={copy.urlPlaceholder}
             defaultValue={client?.baseUrl ?? ""}
             error={fields.baseUrl}
           />
@@ -98,7 +145,7 @@ export function DownloadClientSettings() {
               name="username"
               autoComplete="off"
               defaultValue={client?.username ?? ""}
-              hint="Leave blank if qBittorrent skips login for this machine."
+              hint={copy.noLogin}
               error={fields.username}
             />
             <TextField
@@ -106,28 +153,28 @@ export function DownloadClientSettings() {
               name="password"
               type="password"
               autoComplete="new-password"
-              placeholder={client?.hasPassword ? "Saved. Leave blank to keep" : ""}
+              placeholder={client?.hasPassword && client.type === type ? "Saved. Leave blank to keep" : ""}
               error={fields.password}
             />
           </div>
           <TextField
             label="Save to (optional)"
             name="savePath"
-            placeholder="qBittorrent's default folder"
+            placeholder={`${name}'s default folder`}
             defaultValue={client?.savePath ?? ""}
-            hint="A folder path as qBittorrent sees it, e.g. /downloads or D:\Downloads."
+            hint={`A folder path as ${name} sees it, e.g. /downloads or D:\\Downloads.`}
             error={fields.savePath}
           />
 
           <details className="rounded-lg border border-zinc-800 p-3" open={Boolean(client?.remotePath)}>
             <summary className="cursor-pointer text-sm font-medium text-zinc-300">Path mapping (advanced)</summary>
             <p className="mt-2 text-xs text-zinc-500">
-              Only needed if qBittorrent runs in Docker or on another machine, so it reports paths HiveLive can't open.
-              Example: qBittorrent says <code>/downloads</code>, HiveLive sees the same folder as <code>D:\Torrents</code>.
+              Only needed if {name} runs in Docker or on another machine, so it reports paths HiveLive can't open.
+              Example: {name} says <code>/downloads</code>, HiveLive sees the same folder as <code>D:\Torrents</code>.
             </p>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <TextField
-                label="qBittorrent's path"
+                label={`${name}'s path`}
                 name="remotePath"
                 placeholder="/downloads"
                 defaultValue={client?.remotePath ?? ""}
@@ -159,7 +206,7 @@ export function DownloadClientSettings() {
                   variant="danger"
                   disabled={remove.isPending}
                   onClick={() => {
-                    if (window.confirm("Disconnect qBittorrent? Existing downloads keep running in qBittorrent.")) {
+                    if (window.confirm(`Disconnect ${DOWNLOAD_CLIENT_LABELS[client.type]}? Existing downloads keep running there.`)) {
                       remove.mutate(undefined, { onSuccess: () => setStatus({ kind: "idle" }) });
                     }
                   }}

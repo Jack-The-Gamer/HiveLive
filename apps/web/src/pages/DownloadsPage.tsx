@@ -136,7 +136,7 @@ function DownloadRow({ d }: { d: DownloadView }) {
 
       {confirming && (
         <div className="flex flex-wrap items-center justify-end gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-sm">
-          <span className="mr-auto text-zinc-400">Remove from HiveLive and qBittorrent?</span>
+          <span className="mr-auto text-zinc-400">Remove from HiveLive and the download client?</span>
           <Button variant="ghost" className="px-3 py-1.5" onClick={() => setConfirming(false)}>
             Cancel
           </Button>
@@ -186,10 +186,10 @@ export function DownloadsPage() {
           No download client is connected.{" "}
           {user?.role === "ADMIN" ? (
             <Link to="/settings" className="font-medium underline">
-              Connect qBittorrent in Settings
+              Connect a download client in Settings
             </Link>
           ) : (
-            "Ask your admin to connect qBittorrent."
+            "Ask your admin to connect a download client."
           )}
         </FormAlert>
       )}

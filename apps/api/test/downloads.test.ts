@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { io as connect } from "socket.io-client";
 import type { DownloadView, SearchResponse, ServerEvent } from "@hivelive/shared";
 import { startMockQbittorrent } from "../../../scripts/mock-qbittorrent.mjs";
+import { startMockTransmission } from "../../../scripts/mock-transmission.mjs";
 import { createTestContext, type TestContext } from "./helpers.js";
 import { startMockTorznab } from "./mock-torznab.js";
 
@@ -188,6 +189,37 @@ describe("downloads", () => {
     expect(removed.statusCode).toBe(204);
     expect(qbit.torrents.has(MAGNET_HASH)).toBe(false);
     expect(await ctx.prisma.downloadJob.count()).toBe(0);
+  });
+
+  it("works the same with Transmission", async () => {
+    const tr = await startMockTransmission({ durationMs: 60_000 });
+    try {
+      const saved = await ctx.app.inject({
+        method: "PUT",
+        url: "/api/v1/settings/download-client",
+        cookies: admin,
+        payload: { type: "transmission", baseUrl: tr.url, username: "admin", password: "adminadmin", savePath: "/media/downloads" },
+      });
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json().client).toMatchObject({ type: "transmission", baseUrl: tr.url });
+      const test = await ctx.app.inject({
+        method: "POST",
+        url: "/api/v1/settings/download-client/test",
+        cookies: admin,
+        payload: { type: "transmission", baseUrl: tr.url, username: "admin", password: "adminadmin" },
+      });
+      expect(test.json()).toEqual({ ok: true, version: "4.0.6 (mock)" });
+
+      const { id } = (await addDownload(await searchResultId(MAGNET_HASH))).json() as DownloadView;
+      expect(tr.torrents.get(MAGNET_HASH)).toMatchObject({ downloadDir: "/media/downloads", labels: ["hivelive", `hivelive-${id}`] });
+      await ctx.prisma.downloadJob.update({ where: { id }, data: { status: "DOWNLOADING" } });
+      expect((await ctx.app.inject({ method: "POST", url: `/api/v1/downloads/${id}/pause`, cookies: admin })).json().status).toBe("PAUSED");
+      expect(tr.torrents.get(MAGNET_HASH)?.resumedAt).toBeNull();
+      expect((await ctx.app.inject({ method: "DELETE", url: `/api/v1/downloads/${id}`, cookies: admin })).statusCode).toBe(204);
+      expect(tr.torrents.size).toBe(0);
+    } finally {
+      await tr.close();
+    }
   });
 
   it("lets members download", async () => {
