@@ -59,7 +59,8 @@ function loggerFor(env: Config["nodeEnv"]) {
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const app = Fastify({ logger: loggerFor(deps.config.nodeEnv) });
+  // Behind a proxy, rate limits must key on the real client IP, not the proxy's.
+  const app = Fastify({ logger: loggerFor(deps.config.nodeEnv), trustProxy: deps.config.trustProxy });
 
   registerErrorHandling(app);
   app.decorateRequest("user", null);

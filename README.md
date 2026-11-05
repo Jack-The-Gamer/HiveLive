@@ -3,7 +3,7 @@
 Self-hosted media manager: search your own indexers, stream, and keep a clean library with metadata.
 Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/blueprint.md).
 
-**Status:** Phase 1 in progress.
+**Status:**
 - **Phase 1 is complete:**
   - foundations: login and first-run setup
   - indexer settings (Jackett, Prowlarr, generic Torznab) and unified search
@@ -18,63 +18,153 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - subtitles (kept from downloads, searched and fetched from OpenSubtitles, with a timing adjustment in the player)
 - **Next, Phase 3:** streaming while downloading (WebTorrent), and on-the-fly conversion with FFmpeg for files browsers can't play.
 
-## Requirements
+**Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
-- Node.js 20.12+ (developed on 24)
+## Install with Docker (recommended)
+
+You need Docker:
+- **Windows and macOS:** Docker Desktop.
+- **Linux:** Docker Engine with the Compose plugin.
+- **NAS:** Synology Container Manager, Unraid or TrueNAS SCALE.
+
+The commands are the same in PowerShell, cmd, bash and zsh.
+
+1. **Create `docker/.env` with fresh secrets.** Either of these works:
+   - With Node.js installed:
+
+     ```bash
+     node scripts/setup-env.mjs --docker
+     ```
+
+   - Without Node.js: copy `docker/.env.example` to `docker/.env`. Set `POSTGRES_PASSWORD` to any long random string, and `HIVELIVE_MASTER_KEY` to the output of:
+
+     ```bash
+     docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+     ```
+
+2. **Edit `docker/.env`:**
+   - `HIVELIVE_DATA` is the folder for your library. It holds `media/` (organized library) and `downloads/` (where qBittorrent should save). Examples: `D:/HiveLive` on Windows, `/Users/you/HiveLive` on macOS, `/volume1/hivelive` on Synology.
+   - On Linux or a NAS, set `PUID`/`PGID` to the user that owns that folder (`id` shows them).
+   - To use HiveLive from other devices, set `HIVELIVE_BIND=0.0.0.0`.
+
+3. **Start it:**
+
+   ```bash
+   docker compose -f docker/docker-compose.yml up -d --build
+   ```
+
+4. **Open** http://localhost:8080 (or your `HIVELIVE_PORT`) and create the admin account.
+
+**What runs:**
+- **`web`:** Caddy, serving the app and proxying `/api` and `/socket.io`.
+- **`api`:** applies database migrations on start.
+- **`worker`:** downloads, organizing, metadata and subtitles.
+- **`postgres`, `redis`:** internal only, never exposed.
+
+**qBittorrent:**
+- **Same compose file:** uncomment the `qbittorrent` service in it, then use `http://qbittorrent:8080` and save path `/data/downloads`.
+- **Elsewhere:** point it at the same `downloads/` folder, and add a path mapping in Settings if it reports different paths. For example, qBittorrent's `/downloads` is HiveLive's `/data/downloads`.
+
+**Hardlinks:** keep `media/` and `downloads/` inside the one `HIVELIVE_DATA` folder. Hardlinks only work within a single mount, and otherwise every file gets copied.
+
+**HTTPS:** put HiveLive behind your existing reverse proxy, or replace `:80` in `docker/Caddyfile` with your domain. Then set `SESSION_COOKIE_SECURE=true`. For access from outside your home, prefer a VPN (WireGuard/Tailscale) over opening ports.
+
+**Update:**
+
+```bash
+git pull
+docker compose -f docker/docker-compose.yml up -d --build
+```
+
+**Back up:**
+- the `hivelive_pgdata` volume, or a `pg_dump`
+- `docker/.env`: `HIVELIVE_MASTER_KEY` decrypts your stored API keys and passwords
+- your `HIVELIVE_DATA` folder
+
+## Run from source (development)
+
+**Requirements:**
+- Node.js 20.12+ (22 LTS recommended)
 - pnpm 10 (`npm install -g pnpm`)
-- Docker Desktop (for Postgres + Redis in development)
+- Docker, for Postgres and Redis
 
-## First-time setup
+All the commands below work the same on Windows, macOS and Linux.
+
+### First-time setup
 
 ```bash
 pnpm install
-pnpm env:init      # creates .env with random secrets
-pnpm db:up         # starts Postgres + Redis in Docker
-pnpm db:migrate    # applies database migrations
 ```
-
-## Daily development
 
 ```bash
-pnpm db:up   # if Docker containers aren't running
-pnpm dev     # API on :3000, worker, and web on http://localhost:5173
+pnpm env:init
 ```
 
-Open http://localhost:5173. On a fresh database you'll see the first-run screen to create the admin account.
+```bash
+pnpm db:up
+```
+
+```bash
+pnpm db:migrate
+```
+
+`env:init` creates `.env` with random secrets, `db:up` starts Postgres and Redis in Docker, and `db:migrate` applies the database migrations.
+
+### Daily development
+
+```bash
+pnpm dev
+```
+
+This runs the API on :3000, the worker, and the web app on http://localhost:5173. Run `pnpm db:up` first if the Docker containers aren't running. On a fresh database you'll see the first-run screen to create the admin account.
 
 | Command | What it does |
 |---|---|
 | `pnpm typecheck` | Type-check every package |
-| `pnpm test` | API tests (uses a separate `hivelive_test` database and Redis DB 15) |
+| `pnpm test` | All tests (API/worker tests use a separate `hivelive_test` database and Redis DB 15) |
+| `pnpm test:unit` | Package tests only; no Postgres/Redis needed |
+| `pnpm test:integration` | API and worker tests against Postgres/Redis |
 | `pnpm db:migrate` | Create/apply a migration after editing `packages/db/prisma/schema.prisma` |
 | `pnpm db:studio` | Browse the database in Prisma Studio |
 | `pnpm db:down` | Stop the Docker containers (data is kept in volumes) |
+| `pnpm docker:up` / `pnpm docker:down` | Start/stop the production Docker stack |
 | `pnpm mock:indexer` | Fake Torznab indexer for trying Search without Jackett (see below) |
 | `pnpm mock:qbittorrent` | Fake qBittorrent for trying Downloads without a real client (see below) |
-| `pnpm mock:metadata` | Fake TMDB + AniList on port 8095 (see below) |
+| `pnpm mock:metadata` | Fake TMDB + AniList + OpenSubtitles on port 8095 (see below) |
+
+**CI** runs on every push:
+- **Type-checking, unit tests and the web build:** Windows, macOS and Linux.
+- **API/worker integration tests:** Linux and macOS. GitHub's Windows machines can't run the Linux containers they need, but `pnpm test` covers Windows locally.
+- **Docker:** builds the production images and starts the stack.
 
 ### Trying it without Jackett or qBittorrent
 
-Both mocks run until you stop them (Ctrl+C) and nothing is actually downloaded.
+The mocks run until you stop them (Ctrl+C), and nothing is actually downloaded.
 
-- `pnpm mock:indexer`: a fake indexer listing a few public-domain and Creative Commons films with made-up hashes. In **Settings → Indexers → Add**, choose **Torznab (generic)**, URL `http://127.0.0.1:9118/api`, API key `dev-mock-key`. Then search for e.g. "night of the living dead" or "bunny".
-- `pnpm mock:qbittorrent`: a fake qBittorrent whose downloads count up to 100% over a minute. In **Settings → Download client**, URL `http://127.0.0.1:8089`, username `admin`, password `adminadmin`. Then click **Download** on a search result and watch **Downloads**.
+- **`pnpm mock:indexer`:** a fake indexer listing a few public-domain and Creative Commons films and a CC TV show, with made-up hashes.
+  - In **Settings → Indexers → Add**, choose **Torznab (generic)**, URL `http://127.0.0.1:9118/api`, API key `dev-mock-key`.
+  - Then search for e.g. "night of the living dead", "bunny" or "pioneer one".
+- **`pnpm mock:qbittorrent`:** a fake qBittorrent whose downloads count up to 100% over a minute.
+  - In **Settings → Download client**, use URL `http://127.0.0.1:8089`, username `admin`, password `adminadmin`.
+  - Then click **Download** on a search result and watch **Downloads**.
 
-To go all the way to the Library and the player, the mock needs to create real files. Make a short test video with ffmpeg, then start the mock with it:
+To go all the way to the Library and the player, the mock needs to create real files. First make a short test video with ffmpeg:
 
 ```bash
 ffmpeg -f lavfi -i testsrc=size=1280x720:rate=30 -f lavfi -i sine=frequency=440 -t 20 -c:v libx264 -pix_fmt yuv420p -c:a aac -strict -2 data/sample.mp4
 ```
 
+Then start the mock with it:
+
 ```bash
-MOCK_QBIT_SAMPLE="$PWD/data/sample.mp4" pnpm mock:qbittorrent
+pnpm mock:qbittorrent --sample data/sample.mp4 --duration 20000
 ```
 
-Set the download client's **Save to** folder to an absolute path such as `…/HiveLive/data/downloads`. Finished downloads then get organized into `data/media` (`MEDIA_ROOT`) and appear in the Library.
+Set the download client's **Save to** folder to an absolute path, such as `C:\…\HiveLive\data\downloads` or `/home/you/HiveLive/data/downloads`. Finished downloads, including a sample `.srt`, get organized into `data/media` (`MEDIA_ROOT`) and appear in the Library.
 
 **Metadata without a TMDB account:**
 1. Run `pnpm mock:metadata`.
-2. Start the app with these overrides (the `hivelive-dev-mocks` entry in `.claude/launch.json` sets them for you):
+2. Point the app at it by adding these lines to `.env` (works on every OS; the `hivelive-dev-mocks` entry in `.claude/launch.json` sets them for you instead):
    - `TMDB_API_URL=http://127.0.0.1:8095/3`
    - `TMDB_IMAGE_URL=http://127.0.0.1:8095/t/p`
    - `ANILIST_API_URL=http://127.0.0.1:8095/graphql`
@@ -156,5 +246,7 @@ docs/        Concept, blueprint, and addenda
 - Adding a download is `POST /api/v1/downloads { resultId }`. Library entries are created by organizing, not by a `POST /library` endpoint.
 - No TVDB, fanart.tv or OMDb yet: TMDB covers episodes well, and the others need paid or extra keys. Ratings are TMDB/AniList scores, not IMDb/Rotten Tomatoes.
 - Title matching is HiveLive's own scorer (title similarity plus year), not a library. TV episode lists and air dates come from TMDB.
-- API and worker run TypeScript directly with `tsx`; production Docker images come in a later phase.
+- API and worker run TypeScript directly with `tsx`, including in Docker (no separate build step yet).
+- Docker uses one `server` image for both the API and the worker (blueprint: separate Dockerfiles). Caddy in the `web` image serves the app and does the reverse proxying (blueprint: a separate proxy container). Images are Debian-based rather than Alpine, for Prisma and argon2's native builds.
+- The Docker stack keeps media and downloads in one `/data` mount (blueprint: separate `media` and `downloads` volumes), because hardlinks don't work across mounts.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

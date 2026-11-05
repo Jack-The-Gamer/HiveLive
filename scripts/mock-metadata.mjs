@@ -4,6 +4,7 @@
 //   pnpm mock:metadata
 //   then start the app with TMDB_API_URL, TMDB_IMAGE_URL, ANILIST_API_URL pointing here (see README)
 import { createServer } from "node:http";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
@@ -292,7 +293,7 @@ export async function startMockMetadata(options = {}) {
   };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
   const mock = await startMockMetadata({ port: Number(process.env.MOCK_METADATA_PORT ?? 8095) });
   console.log(`Mock TMDB at ${mock.tmdbApi} (API key "${MOCK_TMDB_KEY}"), images at ${mock.tmdbImages}, AniList at ${mock.anilistApi}`);
   console.log(`Mock OpenSubtitles at ${mock.openSubtitlesApi} (API key "${MOCK_OPENSUBTITLES_KEY}", login mockuser/mockpass)`);

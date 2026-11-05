@@ -1,0 +1,30 @@
+# HiveLive API + worker (same image, different start script; see docker-compose.yml).
+# Debian slim rather than Alpine: Prisma's engines and @node-rs/argon2 ship glibc builds for x64 and arm64.
+FROM node:22-bookworm-slim AS base
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && npm install -g pnpm@10.18.3
+ENV CHECKPOINT_DISABLE=1 \
+    PRISMA_HIDE_UPDATE_MESSAGE=1
+WORKDIR /app
+
+FROM base AS build
+COPY . .
+# Installs the API, the worker and the workspace packages they use. @hivelive/db's postinstall
+# generates the Prisma client for this platform.
+RUN pnpm install --frozen-lockfile --filter "@hivelive/api..." --filter "@hivelive/worker..."
+
+FROM base AS runtime
+ENV NODE_ENV=production \
+    API_HOST=0.0.0.0 \
+    API_PORT=3000 \
+    MEDIA_ROOT=/data/media \
+    CACHE_ROOT=/data/cache
+COPY --from=build /app /app
+# Runs as any user (compose sets PUID:PGID); nothing under /app needs to be writable.
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
+  CMD node -e "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+CMD ["sh", "/app/docker/start-api.sh"]

@@ -1,0 +1,109 @@
+# HiveLive production stack (blueprint §13). Works the same on Linux, macOS and Windows (Docker Desktop),
+# and on NAS systems with Docker Compose (Synology, Unraid, TrueNAS SCALE).
+#
+#   cp docker/.env.example docker/.env     # then fill in the two secrets (see README)
+#   docker compose -f docker/docker-compose.yml up -d --build
+#
+# Then open http://localhost:8080 (or HIVELIVE_PORT).
+name: hivelive
+
+x-server: &server
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.server
+  image: hivelive-server:local
+  restart: unless-stopped
+  # Files HiveLive writes into the data folder are owned by this user (match your NAS/host user).
+  user: "${PUID:-1000}:${PGID:-1000}"
+  environment:
+    DATABASE_URL: postgresql://hivelive:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/.env}@postgres:5432/hivelive
+    REDIS_URL: redis://redis:6379
+    HIVELIVE_MASTER_KEY: ${HIVELIVE_MASTER_KEY:?Set HIVELIVE_MASTER_KEY in docker/.env}
+    # Only the web container can reach the API, so trusting its X-Forwarded-For is safe.
+    TRUST_PROXY: "true"
+    # Login cookies are marked Secure only when you serve HiveLive over HTTPS.
+    SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    TZ: ${TZ:-UTC}
+  volumes:
+    # One folder for both media/ and downloads/: hardlinks only work within a single mount.
+    - ${HIVELIVE_DATA:-./hivelive-data}:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hivelive
+      POSTGRES_USER: hivelive
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hivelive -d hivelive"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *server
+    command: ["sh", "/app/docker/start-api.sh"]
+
+  worker:
+    <<: *server
+    command: ["sh", "/app/docker/start-worker.sh"]
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy # the API applies database migrations first
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    image: hivelive-web:local
+    restart: unless-stopped
+    ports:
+      # Localhost only by default (blueprint §12). Set HIVELIVE_BIND=0.0.0.0 to reach it from other devices.
+      - "${HIVELIVE_BIND:-127.0.0.1}:${HIVELIVE_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Optional: qBittorrent in the same stack. Uncomment, then in HiveLive's Settings use
+  # URL http://qbittorrent:8080 and save path /data/downloads (no path mapping needed).
+  # qbittorrent:
+  #   image: lscr.io/linuxserver/qbittorrent:latest
+  #   restart: unless-stopped
+  #   environment:
+  #     PUID: ${PUID:-1000}
+  #     PGID: ${PGID:-1000}
+  #     TZ: ${TZ:-UTC}
+  #     WEBUI_PORT: 8080
+  #   volumes:
+  #     - ${HIVELIVE_DATA:-./hivelive-data}:/data
+  #     - ./qbittorrent-config:/config
+  #   ports:
+  #     - "127.0.0.1:8081:8080" # qBittorrent's own web UI, if you want it
+  #     - "6881:6881"
+  #     - "6881:6881/udp"
+
+volumes:
+  pgdata:
+  redisdata:

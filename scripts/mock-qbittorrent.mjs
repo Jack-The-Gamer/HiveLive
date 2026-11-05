@@ -4,9 +4,10 @@
 //   pnpm mock:qbittorrent
 //   Settings → Download client: URL http://127.0.0.1:8089, username "admin", password "adminadmin"
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
@@ -162,10 +163,20 @@ export async function startMockQbittorrent(options = {}) {
   };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const port = Number(process.env.MOCK_QBIT_PORT ?? 8089);
-  const durationMs = Number(process.env.MOCK_QBIT_DURATION_MS ?? 60_000);
-  const sampleFile = process.env.MOCK_QBIT_SAMPLE || undefined;
+if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
+  // Flags work the same in bash, zsh, PowerShell and cmd (unlike VAR=value prefixes):
+  //   pnpm mock:qbittorrent --sample data/sample.mp4 --duration 20000
+  const { values } = parseArgs({
+    options: { port: { type: "string" }, duration: { type: "string" }, sample: { type: "string" } },
+  });
+  const port = Number(values.port ?? process.env.MOCK_QBIT_PORT ?? 8089);
+  const durationMs = Number(values.duration ?? process.env.MOCK_QBIT_DURATION_MS ?? 60_000);
+  const sample = values.sample ?? process.env.MOCK_QBIT_SAMPLE;
+  const sampleFile = sample ? resolve(sample) : undefined;
+  if (sampleFile && !existsSync(sampleFile)) {
+    console.error(`Sample video not found: ${sampleFile}`);
+    process.exit(1);
+  }
   const mock = await startMockQbittorrent({ port, durationMs, sampleFile });
   console.log(`Mock qBittorrent on ${mock.url} (username "admin", password "adminadmin"); downloads take ${durationMs / 1000}s`);
   if (sampleFile) console.log(`Finished downloads are written to the save folder as copies of ${sampleFile}`);

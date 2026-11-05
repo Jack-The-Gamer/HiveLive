@@ -120,6 +120,25 @@ describe("login and logout", () => {
     expect(res.json().error.code).toBe("UNAUTHENTICATED");
   });
 
+  it("rate-limits per client IP from X-Forwarded-For when behind a trusted proxy", async () => {
+    const proxied = await createTestContext({ env: { TRUST_PROXY: "true" } });
+    try {
+      const attempt = (ip: string) =>
+        proxied.app.inject({
+          method: "POST",
+          url: `${AUTH}/login`,
+          payload: { username: "x", password: "y" },
+          headers: { "x-forwarded-for": ip },
+        });
+      for (let i = 0; i < 10; i++) await attempt("203.0.113.7");
+      expect((await attempt("203.0.113.7")).statusCode).toBe(429);
+      // Someone else behind the same proxy isn't locked out.
+      expect((await attempt("203.0.113.8")).statusCode).toBe(401);
+    } finally {
+      await proxied.close();
+    }
+  });
+
   it("rate-limits repeated login attempts", async () => {
     const attempt = () =>
       ctx.app.inject({ method: "POST", url: `${AUTH}/login`, payload: { username: "x", password: "y" } });

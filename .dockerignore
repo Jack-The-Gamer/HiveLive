@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/coverage
+**/*.log
+.git
+.github
+.claude
+.env
+.env.*
+!.env.example
+data
+docker/.env
+docker/hivelive-data

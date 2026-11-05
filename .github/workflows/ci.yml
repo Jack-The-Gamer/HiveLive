@@ -5,8 +5,35 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  # Throwaway values for CI only.
+  HIVELIVE_MASTER_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= # 32 zero bytes
+  CHECKPOINT_DISABLE: "1" # no Prisma CLI update pings
+
 jobs:
+  # Type-checking, unit tests (no database needed) and the web build, on every OS HiveLive supports.
   check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test:unit
+      - run: pnpm --filter @hivelive/web build
+
+  # API + worker tests against real Postgres and Redis (service containers).
+  integration-linux:
+    name: Integration (Linux)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -27,8 +54,6 @@ jobs:
       DATABASE_URL: postgresql://hivelive:ci-password@localhost:5432/hivelive
       DATABASE_URL_TEST: postgresql://hivelive:ci-password@localhost:5432/hivelive_test
       REDIS_URL: redis://localhost:6379
-      # Throwaway key for CI only (32 zero bytes).
-      HIVELIVE_MASTER_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -37,7 +62,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
       - name: Check migrations match the schema
         working-directory: packages/db
         env:
@@ -46,5 +70,51 @@ jobs:
           psql -h localhost -U hivelive -d hivelive_test -c "CREATE DATABASE hivelive_shadow"
           pnpm exec prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma \
             --shadow-database-url "postgresql://hivelive:ci-password@localhost:5432/hivelive_shadow" --exit-code
-      - run: pnpm test
-      - run: pnpm --filter @hivelive/web build
+      - run: pnpm test:integration
+
+  # Same tests on macOS, with Postgres and Redis from Homebrew (macOS runners can't run service containers).
+  integration-macos:
+    name: Integration (macOS)
+    runs-on: macos-latest
+    env:
+      DATABASE_URL: postgresql://hivelive:ci-password@localhost:5432/hivelive
+      DATABASE_URL_TEST: postgresql://hivelive:ci-password@localhost:5432/hivelive_test
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start Postgres 16 and Redis
+        run: |
+          brew install postgresql@16 redis
+          brew services start postgresql@16
+          brew services start redis
+          PG="$(brew --prefix postgresql@16)/bin"
+          for i in $(seq 1 30); do "$PG/pg_isready" -h localhost && break; sleep 1; done
+          for i in $(seq 1 30); do redis-cli ping && break; sleep 1; done
+          "$PG/psql" -h localhost -d postgres -c "CREATE ROLE hivelive LOGIN SUPERUSER PASSWORD 'ci-password'"
+          "$PG/createdb" -h localhost -O hivelive hivelive_test
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:integration
+
+  # The production images build and the stack starts and reports healthy.
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the production stack
+        working-directory: docker
+        run: |
+          cp .env.example .env
+          sed -i "s|^HIVELIVE_MASTER_KEY=.*|HIVELIVE_MASTER_KEY=$HIVELIVE_MASTER_KEY|; s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=ci-password|" .env
+          docker compose up -d --build --wait
+          curl -fsS http://127.0.0.1:8080/api/v1/health
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'
+      - name: Logs on failure
+        if: failure()
+        working-directory: docker
+        run: docker compose logs

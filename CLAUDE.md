@@ -1,7 +1,9 @@
 # HiveLive — notes for Claude
 
 - Source of truth for design: `docs/blueprint.md` (+ `docs/blueprint-addendum-1-p2p-index.md`). Follow its roadmap phases (§14). README lists where the code deliberately differs.
-- pnpm 10 monorepo on Windows. Commands: `pnpm dev`, `pnpm typecheck`, `pnpm test`, `pnpm db:up`, `pnpm db:migrate`.
+- pnpm 10 monorepo, developed on Windows; must keep working on Windows, macOS and Linux. Commands: `pnpm dev`, `pnpm typecheck`, `pnpm test` (`test:unit` needs no DB, `test:integration` does), `pnpm db:up`, `pnpm db:migrate`.
+- Cross-platform rules: no `VAR=value cmd` or other shell-specific syntax in package.json scripts or docs (use flags, `.env`, or Node scripts); build paths with `node:path`; quote globs in pnpm `--filter`; shell scripts in `docker/` must stay LF (`.gitattributes`).
+- Production: `docker/docker-compose.yml` (images `docker/Dockerfile.server`, `docker/Dockerfile.web`, `docker/Caddyfile`). The API container runs migrations on start (`docker/start-api.sh`). To check Linux locally, run the test suite in a `node:22-bookworm-slim` container on the `hivelive-dev_default` network.
 - Postgres + Redis run in Docker (`docker/docker-compose.dev.yml`); API/worker/web run on the host.
 - Workspace packages export TypeScript source directly (no build step). Use `.js` extensions in relative imports.
 - `@hivelive/shared` is imported by the browser bundle: no Node imports there except under `@hivelive/shared/node`.
