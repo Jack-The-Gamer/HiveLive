@@ -7,10 +7,12 @@ import { MediaRow } from "../components/discover/MediaRow";
 import { QuickLook } from "../components/discover/QuickLook";
 import { FormAlert } from "../components/ui";
 import { useCurrentUser } from "../hooks/useAuth";
-import { useDiscover } from "../hooks/useDiscover";
+import { useDiscover, useRecommended } from "../hooks/useDiscover";
 
 export function DiscoverPage() {
   const { data, isPending, error } = useDiscover();
+  // Loaded separately, so trending isn't held up by recommendation lookups.
+  const { data: recommended } = useRecommended();
   const { data: user } = useCurrentUser();
   const navigate = useNavigate();
   const [selected, setSelected] = useState<DiscoverItem | null>(null);
@@ -33,6 +35,8 @@ export function DiscoverPage() {
       )}
 
       <ContinueWatchingRow />
+
+      {recommended?.rows.map((row) => <MediaRow key={row.id} title={row.title} items={row.items} onSelect={select} />)}
 
       {needsKey && (
         <div className="rounded-xl border border-dashed border-zinc-800 p-5 text-sm text-zinc-400">

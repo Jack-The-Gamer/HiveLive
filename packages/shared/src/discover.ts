@@ -20,13 +20,21 @@ export interface DiscoverItem {
 }
 
 export interface DiscoverRow {
-  id: "trending-movies" | "trending-tv" | "trending-anime" | "recently-added";
+  /** "trending-movies", "recently-added", "because-<libraryItemId>", "genre-horror", ... */
+  id: string;
+  /** trending: provider lists; library: your newest titles; because/genre: personal recommendations (blueprint §10). */
+  kind: "trending" | "library" | "because" | "genre";
   title: string;
   items: DiscoverItem[];
   /** Why the row is empty, if it failed (provider down, ...). */
   error: string | null;
   /** True when the row needs a TMDB key that isn't configured. */
   needsTmdbKey: boolean;
+}
+
+/** Personal rows: "Because you watched X" and genre rows (GET /discover/recommended). */
+export interface RecommendedResponse {
+  rows: DiscoverRow[];
 }
 
 export interface DiscoverResponse {

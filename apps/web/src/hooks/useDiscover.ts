@@ -25,6 +25,21 @@ export function useDiscover() {
   return useQuery({ queryKey: ["discover"], queryFn: api.discover, staleTime: 10 * 60_000 });
 }
 
+/** Your personal rows (blueprint §10). They change as you finish things, so refresh after watching. */
+export function useRecommended() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    const socket = connectRealtime();
+    // Only refetches while Discover is on screen (e.g. you finished something on another device).
+    const refresh = () => void qc.invalidateQueries({ queryKey: ["discover", "recommended"] });
+    socket.on("watch:updated", refresh);
+    return () => {
+      socket.off("watch:updated", refresh);
+    };
+  }, [qc]);
+  return useQuery({ queryKey: ["discover", "recommended"], queryFn: api.recommended, staleTime: 5 * 60_000 });
+}
+
 const SEARCH_TYPE = { MOVIE: "movie", TV: "tv", ANIME: "anime" } as const;
 
 /** Search page link that looks for downloads of a Discover title. */

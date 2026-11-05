@@ -6,6 +6,7 @@ import {
   type ApiErrorBody,
   type AuthStatus,
   type DiscoverResponse,
+  type RecommendedResponse,
   type DownloadClientInput,
   type DownloadClientTestResult,
   type DownloadClientView,
@@ -82,6 +83,7 @@ export const api = {
   search: (query: URLSearchParams) => request<SearchResponse>("GET", `/search?${query}`),
 
   discover: () => request<DiscoverResponse>("GET", "/discover"),
+  recommended: () => request<RecommendedResponse>("GET", "/discover/recommended"),
 
   downloads: {
     list: () => request<DownloadView[]>("GET", "/downloads"),

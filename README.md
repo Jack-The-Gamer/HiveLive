@@ -19,9 +19,11 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
 - **Phase 3 is complete:**
   - play anything, with FFmpeg converting what the browser can't play, audio track switching, and subtitles extracted from MKV files
   - streaming while downloading: watch a search result straight from the swarm, then **Add to library** (off until an admin turns it on)
-- **Phase 4, in progress:**
-  - done: resume where you left off, Continue Watching, watched marks, Up next between episodes, favorites, and following shows with new-episode notifications (in the app and by webhook)
-  - next: recommendations ("Because you watched…")
+- **Phase 4 is complete:**
+  - resume where you left off, Continue Watching, watched marks, Up next between episodes, and favorites
+  - following shows, with new-episode notifications in the app and by webhook
+  - recommendations on Discover ("Because you watched…", genre rows)
+- **Next, Phase 5:** the plugin system and a Transmission adapter.
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -252,10 +254,15 @@ Everything here is per user: each person in the household has their own progress
 
 ### Discover
 
-- **Layout:** a hero carousel of trending titles, then rows for Recently added (from your library), Trending movies, Trending TV and Trending anime.
+- **Layout:** a hero carousel of trending titles, then Continue watching, your personal rows, Recently added (from your library), Trending movies, Trending TV and Trending anime.
 - **Data:** trending lists come from TMDB and AniList and are cached for an hour. Movie and TV rows need the TMDB key; the anime row always works.
 - **Clicking a title:** it opens a quick look. Titles you already have link to the Library, and anything else offers **Find downloads**, which opens Search with the title filled in. Movies include the year; anime use the romaji title, which is how releases are usually named.
-- **Not yet:** "Because you watched…" and genre-based rows (blueprint §10) come later in Phase 4.
+- **For you** (blueprint §10, per user, nothing clever or hidden):
+  - **Because you watched X:** for up to three of the last five titles you finished, the provider's recommendations (TMDB for movies and TV, AniList for anime).
+  - **Because you like <genre>:** your top genres, counting favorites twice and finished titles once, filled with popular titles from that genre.
+  - Titles you already have are left out, and each title appears in one row only. A row needs at least three titles to show.
+  - **Trending rows** move titles that share your top genres up by a few places; everyone else sees the plain order.
+  - Recommendation and genre lists are cached for a day; the rows are worked out per user each time.
 
 ### How downloads flow
 
@@ -311,6 +318,7 @@ docs/        Concept, blueprint, and addenda
 - The Docker stack keeps media and downloads in one `/data` mount (blueprint: separate `media` and `downloads` volumes), because hardlinks don't work across mounts.
 - The WebTorrent engine runs inside the API process (blueprint: in the worker), so its streams can be served without a hop between processes. The player polls the stream's status every 2 seconds instead of subscribing over Socket.IO.
 - "Add to library" downloads the torrent again with qBittorrent rather than reusing the streamed pieces, since qBittorrent may run on another machine or in another container. Streaming carries on while it downloads.
+- "Because you watched X" shows one row per title (up to three) rather than one interleaved row, and there's no Settings page for starring genres yet: genre rows come from favorites and watch history (blueprint §10, "new releases followed").
 - Webhooks are set per user (Settings → Notifications) rather than per followed show (blueprint: a webhook URL on each `NotificationRule`). New episodes come from re-reading followed shows' episode lists on TMDB/AniList, not from TVDB/TMDB calendars.
 - Watch progress is saved per media file (`PUT /api/v1/watch/files/:fileId/progress`), since that's what the player knows; the server works out whether it's a movie or an episode. Favorites are `PUT`/`DELETE /api/v1/watch/favorites/:id` (blueprint: `POST`/`DELETE /favorites/:id`).
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.

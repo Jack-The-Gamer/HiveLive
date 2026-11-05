@@ -15,6 +15,8 @@ export interface ProviderCandidate {
   /** 0..10, when the provider has enough votes. */
   rating: number | null;
   popularity: number;
+  /** Genre names, where the provider includes them (trending, recommendations, genre lists). */
+  genres?: string[];
 }
 
 export interface ProviderDetails {

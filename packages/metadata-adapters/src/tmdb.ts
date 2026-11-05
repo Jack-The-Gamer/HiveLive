@@ -25,6 +25,7 @@ interface TmdbSearchResult {
   vote_average?: number;
   vote_count?: number;
   popularity?: number;
+  genre_ids?: number[];
 }
 
 interface TmdbCredits {
@@ -52,6 +53,8 @@ const limiter = new RateLimiter(40);
 export class TmdbClient {
   private readonly apiUrl: string;
   private readonly imageUrl: string;
+  /** Genre id → name, per type (movie and TV genres differ, e.g. "Science Fiction" vs "Sci-Fi & Fantasy"). */
+  private genreLists: Promise<Record<"MOVIE" | "TV", Map<number, string>>> | null = null;
 
   constructor(private readonly options: TmdbOptions) {
     this.apiUrl = options.apiUrl ?? TMDB_API_URL;
@@ -70,6 +73,25 @@ export class TmdbClient {
     if (this.options.apiKey.startsWith("eyJ")) headers.Authorization = `Bearer ${this.options.apiKey}`;
     else url.searchParams.set("api_key", this.options.apiKey);
     return limiter.run(() => fetchJson<T>("TMDB", url, { headers }));
+  }
+
+  private genres(): Promise<Record<"MOVIE" | "TV", Map<number, string>>> {
+    if (!this.genreLists) {
+      const list = (p: string) =>
+        this.get<{ genres?: Array<{ id: number; name: string }> }>(p).then((r) => new Map((r.genres ?? []).map((g) => [g.id, g.name])));
+      this.genreLists = Promise.all([list("/genre/movie/list"), list("/genre/tv/list")]).then(([MOVIE, TV]) => ({ MOVIE, TV }));
+      this.genreLists.catch(() => (this.genreLists = null));
+    }
+    return this.genreLists;
+  }
+
+  /** Candidates with genre names filled in (missing genres never fail the list). */
+  private async withGenres(type: "MOVIE" | "TV", results: TmdbSearchResult[]): Promise<ProviderCandidate[]> {
+    const names = await this.genres().then((g) => g[type]).catch(() => new Map<number, string>());
+    return results.map((r) => ({
+      ...this.candidate(type, r),
+      genres: (r.genre_ids ?? []).map((id) => names.get(id)).filter((g): g is string => Boolean(g)),
+    }));
   }
 
   async test(): Promise<void> {
@@ -98,7 +120,29 @@ export class TmdbClient {
     const { results = [] } = await this.get<{ results?: TmdbSearchResult[] }>(
       `/trending/${type === "MOVIE" ? "movie" : "tv"}/week`,
     );
-    return results.slice(0, 20).map((r) => this.candidate(type, r));
+    return this.withGenres(type, results.slice(0, 20));
+  }
+
+  /** "Because you watched X" (blueprint §10): TMDB's recommendations for a title. */
+  async recommendations(type: "MOVIE" | "TV", id: string): Promise<ProviderCandidate[]> {
+    const { results = [] } = await this.get<{ results?: TmdbSearchResult[] }>(
+      `/${type === "MOVIE" ? "movie" : "tv"}/${encodeURIComponent(id)}/recommendations`,
+    );
+    return this.withGenres(type, results.slice(0, 20));
+  }
+
+  /** Popular titles in a genre (by name), for genre rows. Unknown genres give an empty list. */
+  async byGenre(type: "MOVIE" | "TV", genre: string): Promise<ProviderCandidate[]> {
+    const lists = await this.genres();
+    const id = [...lists[type]].find(([, name]) => name.toLowerCase() === genre.toLowerCase())?.[0];
+    if (id === undefined) return [];
+    const { results = [] } = await this.get<{ results?: TmdbSearchResult[] }>(`/discover/${type === "MOVIE" ? "movie" : "tv"}`, {
+      with_genres: id,
+      sort_by: "popularity.desc",
+      "vote_count.gte": 50,
+      include_adult: "false",
+    });
+    return this.withGenres(type, results.slice(0, 20));
   }
 
   private candidate(type: "MOVIE" | "TV", r: TmdbSearchResult): ProviderCandidate {

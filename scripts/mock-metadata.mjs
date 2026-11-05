@@ -26,6 +26,10 @@ const MOVIES = [
   { id: 45745, title: "Sintel", date: "2010-09-27", popularity: 20, genres: ["Animation", "Fantasy"], runtime: 15 },
   { id: 10378, title: "Big Buck Bunny", date: "2008-05-30", popularity: 25, genres: ["Animation", "Comedy"], runtime: 10 },
   { id: 653, title: "Nosferatu", original: "Nosferatu, eine Symphonie des Grauens", date: "1922-02-16", popularity: 18, genres: ["Horror"], runtime: 94 },
+  // Public-domain horror, so genre rows and recommendations have enough to show.
+  { id: 28501, title: "Carnival of Souls", date: "1962-09-26", popularity: 10, genres: ["Horror"], runtime: 78 },
+  { id: 28503, title: "Dementia 13", date: "1963-09-25", popularity: 9, genres: ["Horror"], runtime: 75 },
+  { id: 21876, title: "The Last Man on Earth", date: "1964-03-08", popularity: 8, genres: ["Horror"], runtime: 86 },
 ];
 const SHOWS = [
   // Season 2 is "airing": episode 1 aired a week ago, episode 2 today, episode 3 airs next week (relative to now).
@@ -82,6 +86,7 @@ const colourFor = (s) => {
 
 // ---- TMDB-shaped responses ----
 const movieResult = (m) => ({
+  genre_ids: genreIds(m.genres, MOVIE_GENRES),
   id: m.id,
   title: m.title,
   original_title: m.original ?? m.title,
@@ -92,6 +97,7 @@ const movieResult = (m) => ({
   popularity: m.popularity,
 });
 const showResult = (s) => ({
+  genre_ids: genreIds(s.genres, TV_GENRES),
   id: s.id,
   name: s.name,
   original_name: s.name,
@@ -122,6 +128,20 @@ function aniMedia(a) {
     characters: { edges: [{ node: { name: { full: "Mock Character" } }, voiceActors: [{ name: { full: "Mock Voice Actor" }, image: { large: null } }] }] },
   };
 }
+
+/** Mock TMDB genre lists (ids as on the real TMDB). */
+const MOVIE_GENRES = [
+  { id: 27, name: "Horror" },
+  { id: 16, name: "Animation" },
+  { id: 14, name: "Fantasy" },
+  { id: 35, name: "Comedy" },
+];
+const TV_GENRES = [
+  { id: 18, name: "Drama" },
+  { id: 10765, name: "Sci-Fi & Fantasy" },
+  { id: 35, name: "Comedy" },
+];
+const genreIds = (names, list) => names.map((n) => list.find((g) => g.name === n)?.id).filter(Boolean);
 
 const DAY_MS = 86_400_000;
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -225,10 +245,17 @@ export async function startMockMetadata(options = {}) {
       const { query, variables } = JSON.parse(body);
       if (query.includes("Page(")) {
         // Trending queries have no search term, so every mock title matches.
-        const found = ANIME.filter((a) => [a.english, a.romaji].some((t) => matches(t, variables?.search)));
+        const found = ANIME.filter(
+          (a) => [a.english, a.romaji].some((t) => matches(t, variables?.search)) && (!variables?.genre || a.genres.includes(variables.genre)),
+        );
         return json(200, { data: { Page: { media: found.map(aniMedia) } } });
       }
       const a = ANIME.find((x) => x.id === variables.id);
+      // Recommendations: every other mock anime.
+      if (a && query.includes("recommendations")) {
+        const nodes = ANIME.filter((x) => x.id !== a.id).map((x) => ({ mediaRecommendation: aniMedia(x) }));
+        return json(200, { data: { Media: { recommendations: { nodes } } } });
+      }
       if (a && query.includes("airingSchedule")) return json(200, { data: { Media: aniAiring(a) } });
       return a ? json(200, { data: { Media: aniMedia(a) } }) : json(200, { data: null, errors: [{ message: "Not Found.", status: 404 }] });
     }
@@ -249,6 +276,24 @@ export async function startMockMetadata(options = {}) {
     if (path === "/trending/tv/week") {
       const list = [...SHOWS].sort((a, b) => b.popularity - a.popularity);
       return json(200, { results: list.map((x) => ({ ...showResult(x), vote_average: 6.8, vote_count: 50 })) });
+    }
+    if (path === "/genre/movie/list") return json(200, { genres: MOVIE_GENRES });
+    if (path === "/genre/tv/list") return json(200, { genres: TV_GENRES });
+    // Recommendations: four other titles, ones sharing a genre first.
+    if ((m = path.match(/^\/(movie|tv)\/(\d+)\/recommendations$/))) {
+      const list = m[1] === "movie" ? MOVIES : SHOWS;
+      const self = list.find((x) => x.id === Number(m[2]));
+      if (!self) return json(404, { status_message: "Not found" });
+      const others = list
+        .filter((x) => x.id !== self.id)
+        .sort((a, b) => Number(b.genres.some((g) => self.genres.includes(g))) - Number(a.genres.some((g) => self.genres.includes(g))));
+      return json(200, { results: others.slice(0, 4).map(m[1] === "movie" ? movieResult : showResult) });
+    }
+    if ((m = path.match(/^\/discover\/(movie|tv)$/))) {
+      const genres = m[1] === "movie" ? MOVIE_GENRES : TV_GENRES;
+      const wanted = genres.find((g) => g.id === Number(url.searchParams.get("with_genres")))?.name;
+      const list = (m[1] === "movie" ? MOVIES : SHOWS).filter((x) => !wanted || x.genres.includes(wanted)).sort((a, b) => b.popularity - a.popularity);
+      return json(200, { results: list.map(m[1] === "movie" ? movieResult : showResult) });
     }
     if (path === "/search/movie") {
       const year = url.searchParams.get("primary_release_year");

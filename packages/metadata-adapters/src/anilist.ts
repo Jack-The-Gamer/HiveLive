@@ -30,6 +30,11 @@ const TRENDING = `query { Page(perPage: 20) { media(type: ANIME, sort: TRENDING_
 const DETAILS = `query ($id: Int) { Media(id: $id, type: ANIME) { ${FIELDS}
   characters(sort: ROLE, perPage: 12) { edges { node { name { full } } voiceActors(language: JAPANESE) { name { full } image { large } } } } } }`;
 
+const RECOMMENDATIONS = `query ($id: Int) { Media(id: $id, type: ANIME) {
+  recommendations(sort: RATING_DESC, perPage: 20) { nodes { mediaRecommendation { ${FIELDS} } } } } }`;
+const BY_GENRE = `query ($genre: String) { Page(perPage: 20) {
+  media(type: ANIME, genre: $genre, sort: POPULARITY_DESC, isAdult: false) { ${FIELDS} } } }`;
+
 const AIRING = `query ($id: Int, $page: Int) { Media(id: $id, type: ANIME) { status episodes
   airingSchedule(page: $page, perPage: 50) { pageInfo { hasNextPage } nodes { episode airingAt } } } }`;
 
@@ -88,6 +93,7 @@ export class AniListClient {
       backdropUrl: m.bannerImage ?? null,
       rating: m.averageScore ? m.averageScore / 10 : null,
       popularity: m.popularity ?? 0,
+      genres: m.genres ?? [],
     };
   }
 
@@ -99,6 +105,21 @@ export class AniListClient {
   /** Currently trending anime (Discover). */
   async trending(): Promise<ProviderCandidate[]> {
     const data = await this.query<{ Page: { media: AniListMedia[] } }>(TRENDING, {});
+    return data.Page.media.map((m) => this.candidate(m));
+  }
+
+  /** "Because you watched X" (blueprint §10): AniList users' recommendations for an anime. */
+  async recommendations(id: string): Promise<ProviderCandidate[]> {
+    const data = await this.query<{ Media: { recommendations?: { nodes?: Array<{ mediaRecommendation?: AniListMedia | null }> } } }>(
+      RECOMMENDATIONS,
+      { id: Number(id) },
+    );
+    return (data.Media.recommendations?.nodes ?? []).flatMap((n) => (n.mediaRecommendation ? [this.candidate(n.mediaRecommendation)] : []));
+  }
+
+  /** Popular anime in a genre, for genre rows. */
+  async byGenre(genre: string): Promise<ProviderCandidate[]> {
+    const data = await this.query<{ Page: { media: AniListMedia[] } }>(BY_GENRE, { genre });
     return data.Page.media.map((m) => this.candidate(m));
   }
 
