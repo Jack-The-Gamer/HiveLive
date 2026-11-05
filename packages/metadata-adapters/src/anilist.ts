@@ -30,6 +30,15 @@ const TRENDING = `query { Page(perPage: 20) { media(type: ANIME, sort: TRENDING_
 const DETAILS = `query ($id: Int) { Media(id: $id, type: ANIME) { ${FIELDS}
   characters(sort: ROLE, perPage: 12) { edges { node { name { full } } voiceActors(language: JAPANESE) { name { full } image { large } } } } } }`;
 
+const AIRING = `query ($id: Int, $page: Int) { Media(id: $id, type: ANIME) { status episodes
+  airingSchedule(page: $page, perPage: 50) { pageInfo { hasNextPage } nodes { episode airingAt } } } }`;
+
+interface AniListAiring {
+  status?: string | null;
+  episodes?: number | null;
+  airingSchedule?: { pageInfo?: { hasNextPage?: boolean | null } | null; nodes?: Array<{ episode: number; airingAt: number }> | null } | null;
+}
+
 /**
  * AniList's public GraphQL API: anime metadata, no key needed. Create one per process: it spaces
  * requests (AniList allows 90/minute, sometimes lowered to 30, so the default is one every 2s).
@@ -91,6 +100,22 @@ export class AniListClient {
   async trending(): Promise<ProviderCandidate[]> {
     const data = await this.query<{ Page: { media: AniListMedia[] } }>(TRENDING, {});
     return data.Page.media.map((m) => this.candidate(m));
+  }
+
+  /**
+   * Airing status ("RELEASING", "FINISHED", "NOT_YET_RELEASED", ...) and when each episode airs. AniList numbers
+   * episodes per series, which matches how anime is organized (one season, absolute numbers).
+   */
+  async airing(id: string): Promise<{ status: string | null; totalEpisodes: number | null; schedule: Array<{ episodeNumber: number; airDate: Date }> }> {
+    const schedule: Array<{ episodeNumber: number; airDate: Date }> = [];
+    let media: AniListAiring | null = null;
+    for (let page = 1; page <= 10; page++) {
+      const data = await this.query<{ Media: AniListAiring }>(AIRING, { id: Number(id), page });
+      media = data.Media;
+      for (const n of media.airingSchedule?.nodes ?? []) schedule.push({ episodeNumber: n.episode, airDate: new Date(n.airingAt * 1000) });
+      if (!media.airingSchedule?.pageInfo?.hasNextPage) break;
+    }
+    return { status: media?.status ?? null, totalEpisodes: media?.episodes ?? null, schedule };
   }
 
   async details(id: string): Promise<ProviderDetails> {

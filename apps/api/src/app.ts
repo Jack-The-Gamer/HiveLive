@@ -4,7 +4,7 @@ import { Queue } from "bullmq";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { PrismaClient } from "@hivelive/db";
-import { API_PREFIX, QUEUES, type EnrichJobData, type ProbeJobData } from "@hivelive/shared";
+import { API_PREFIX, QUEUES, type CheckEpisodesJobData, type EnrichJobData, type ProbeJobData } from "@hivelive/shared";
 import { SecretBox } from "@hivelive/shared/node";
 import { createAuthGuards } from "./auth/guard.js";
 import { SessionStore } from "./auth/session-store.js";
@@ -32,6 +32,8 @@ import { previewRoutes, previewSettingsRoutes } from "./routes/preview.js";
 import { PreviewService } from "./services/preview-service.js";
 import { TrackingService } from "./services/tracking-service.js";
 import { watchRoutes } from "./routes/watch.js";
+import { notificationRoutes } from "./routes/notifications.js";
+import { NotificationService } from "./services/notification-service.js";
 import { PreviewEngine } from "@hivelive/torrent-clients/preview";
 import { join } from "node:path";
 import { LibraryService } from "./services/library-service.js";
@@ -63,6 +65,7 @@ export interface RouteDeps extends AppDeps {
   transcodes: TranscodeManager;
   previews: PreviewService;
   tracking: TrackingService;
+  notifications: NotificationService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -138,6 +141,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Before the transcodes close (hooks run in reverse order of registration).
   app.addHook("onClose", () => previews.shutdown());
   const tracking = new TrackingService({ prisma: deps.prisma, redis: deps.redis });
+  const checkQueue = new Queue<CheckEpisodesJobData>(QUEUES.checkEpisodes, { connection: deps.redis });
+  app.addHook("onClose", () => checkQueue.close());
+  const notifications = new NotificationService({
+    prisma: deps.prisma,
+    secrets,
+    checkQueue,
+    allowLocalhostWebhooks: deps.config.allowLocalhostWebhooks,
+    publicUrl: deps.config.publicUrl,
+  });
   const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback, tracking });
   const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection: deps.redis });
   app.addHook("onClose", () => enrichQueue.close());
@@ -164,6 +176,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     transcodes,
     previews,
     tracking,
+    notifications,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -184,6 +197,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(imageRoutes, { ...routeDeps, prefix: `${API_PREFIX}/images` });
   await app.register(discoverRoutes, { ...routeDeps, prefix: `${API_PREFIX}/discover` });
   await app.register(watchRoutes, { ...routeDeps, prefix: `${API_PREFIX}/watch` });
+  await app.register(notificationRoutes, { ...routeDeps, prefix: `${API_PREFIX}/notifications` });
 
   await attachRealtime(app, { redis: deps.redis, sessions });
 

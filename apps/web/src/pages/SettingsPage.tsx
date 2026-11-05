@@ -1,16 +1,26 @@
 import { DownloadClientSettings } from "../components/settings/DownloadClientSettings";
 import { IndexerSettings } from "../components/settings/IndexerSettings";
 import { MetadataSettings } from "../components/settings/MetadataSettings";
+import { NotificationSettings } from "../components/settings/NotificationSettings";
 import { StreamingSettings } from "../components/settings/StreamingSettings";
 import { SubtitleSettings } from "../components/settings/SubtitleSettings";
+import { useEffect } from "react";
+import { useLocation } from "react-router";
 import { useCurrentUser } from "../hooks/useAuth";
 
 export function SettingsPage() {
   const { data: user } = useCurrentUser();
+  const { hash } = useLocation();
+  // Links like /settings#notifications land on that section.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash, user]);
 
   return (
     <div className="max-w-3xl space-y-10">
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Settings</h1>
+      {/* Personal settings, for everyone. */}
+      <NotificationSettings isAdmin={user?.role === "ADMIN"} />
       {user?.role === "ADMIN" ? (
         <>
           <IndexerSettings />
@@ -20,7 +30,7 @@ export function SettingsPage() {
           <StreamingSettings />
         </>
       ) : (
-        <p className="text-zinc-400">Only admins can change server settings.</p>
+        <p className="text-sm text-zinc-400">Only admins can change server settings.</p>
       )}
     </div>
   );

@@ -4,15 +4,17 @@ import { createPrismaClient } from "@hivelive/db";
 import {
   AniListClient,
   createEnricher,
+  createEpisodeSync,
   createSubtitleService,
   providerUrls,
   tmdbFromSettings,
 } from "@hivelive/metadata-adapters";
-import { QUEUES, type EnrichJobData, type ProbeJobData, type QueueName } from "@hivelive/shared";
+import { QUEUES, type CheckEpisodesJobData, type EnrichJobData, type ProbeJobData, type QueueName } from "@hivelive/shared";
 import { loadWorkspaceEnv, resolveDataPath, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
 import { createDownloadSync } from "./download-sync.js";
 import { enrichProcessor } from "./processors/enrich-metadata.js";
 import { createOrganizer, type OrganizeJobData } from "./processors/organize-library.js";
+import { createNotifier } from "./processors/notify.js";
 import { createProber } from "./processors/probe-media.js";
 import { processSystemJob } from "./processors/system.js";
 
@@ -30,11 +32,19 @@ const secrets = new SecretBox(Buffer.from(HIVELIVE_MASTER_KEY, "base64"));
 const mediaRoot = resolveMediaRoot();
 
 const urls = providerUrls();
-const enricher = createEnricher({
+const getTmdb = tmdbFromSettings(prisma, secrets);
+const anilist = new AniListClient(urls.anilistApi, urls.anilistMinIntervalMs);
+const enricher = createEnricher({ prisma, getTmdb, anilist });
+const notifier = createNotifier({
   prisma,
-  getTmdb: tmdbFromSettings(prisma, secrets),
-  anilist: new AniListClient(urls.anilistApi, urls.anilistMinIntervalMs),
+  redis,
+  secrets,
+  sync: createEpisodeSync({ prisma, getTmdb, anilist }),
+  publicUrl: process.env.HIVELIVE_PUBLIC_URL || undefined,
+  allowLocalhostWebhooks: process.env.WEBHOOK_ALLOW_LOCALHOST === "true",
 });
+/** How often followed shows are checked for new episodes. */
+const checkHours = Math.max(1, Number(process.env.NEW_EPISODE_CHECK_HOURS) || 6);
 const subtitles = createSubtitleService({ prisma, secrets, mediaRoot, apiUrl: urls.openSubtitlesApi });
 const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection });
 const probeQueue = new Queue<ProbeJobData>(QUEUES.probeMedia, { connection });
@@ -46,12 +56,20 @@ const organizer = createOrganizer({
   mediaRoot,
   onFilesPlaced: async (ids) => {
     await probeQueue.addBulk(ids.map((mediaFileId) => ({ name: "probe", data: { mediaFileId }, opts: { removeOnComplete: 100, removeOnFail: 100 } })));
+    await notifier.episodesAdded(ids).catch((err: Error) => console.warn(`New-episode notifications failed: ${err.message}`));
   },
   onOrganized: async (libraryItemId) => {
     await enrichQueue.add("enrich", { libraryItemId }, { removeOnComplete: 100, removeOnFail: 100 });
   },
 });
 const organizeQueue = new Queue<OrganizeJobData>(QUEUES.organizeLibrary, { connection });
+const checkQueue = new Queue<CheckEpisodesJobData>(QUEUES.checkEpisodes, { connection });
+// Repeats every few hours across restarts (upsert keeps one schedule, even with several workers).
+await checkQueue.upsertJobScheduler(
+  "followed-shows",
+  { every: checkHours * 3_600_000 },
+  { name: "check", data: {}, opts: { removeOnComplete: 50, removeOnFail: 50 } },
+);
 
 const processors: Partial<Record<QueueName, { processor: Processor; concurrency: number }>> = {
   [QUEUES.system]: { processor: processSystemJob, concurrency: 2 },
@@ -61,6 +79,8 @@ const processors: Partial<Record<QueueName, { processor: Processor; concurrency:
   [QUEUES.enrichMetadata]: { processor: enrichProcessor(enricher, redis, subtitles), concurrency: 1 },
   // Probing is quick, but subtitle extraction reads whole files; two at a time.
   [QUEUES.probeMedia]: { processor: prober.processor, concurrency: 2 },
+  // Uses the same rate-limited providers as enrichment.
+  [QUEUES.checkEpisodes]: { processor: notifier.processor, concurrency: 1 },
 };
 
 const workers = Object.entries(processors).map(([queue, { processor, concurrency }]) => {
@@ -79,7 +99,9 @@ const downloadSync = createDownloadSync({
 });
 downloadSync.start();
 
-console.log(`HiveLive worker: queues ${Object.keys(processors).join(", ")}; library at ${mediaRoot}; syncing downloads every 2s`);
+console.log(
+  `HiveLive worker: queues ${Object.keys(processors).join(", ")}; library at ${mediaRoot}; syncing downloads every 2s; new episodes every ${checkHours}h`,
+);
 
 let closing = false;
 async function shutdown(signal: string) {
@@ -88,7 +110,7 @@ async function shutdown(signal: string) {
   console.log(`${signal} received, finishing active jobs...`);
   downloadSync.stop();
   await Promise.all(workers.map((w) => w.close()));
-  await Promise.all([organizeQueue.close(), enrichQueue.close(), probeQueue.close()]);
+  await Promise.all([organizeQueue.close(), enrichQueue.close(), probeQueue.close(), checkQueue.close()]);
   await Promise.allSettled([connection.quit(), redis.quit(), prisma.$disconnect()]);
   process.exit(0);
 }

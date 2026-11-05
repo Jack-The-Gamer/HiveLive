@@ -22,6 +22,10 @@ import {
   type MetadataSettingsView,
   type PlaybackInfo,
   type ContinueWatchingEntry,
+  type FollowedShowView,
+  type NotificationSettingsView,
+  type NotificationsResponse,
+  type WebhookInput,
   type ProgressInput,
   type PreviewSettingsView,
   type PreviewSupport,
@@ -124,6 +128,20 @@ export const api = {
     setEpisodeWatched: (id: string, watched: boolean) => request<void>("PUT", `/watch/episodes/${id}/watched`, { watched }),
     continueWatching: () => request<ContinueWatchingEntry[]>("GET", "/watch/continue-watching"),
     setFavorite: (id: string, favorite: boolean) => request<void>(favorite ? "PUT" : "DELETE", `/watch/favorites/${id}`),
+  },
+
+  notifications: {
+    list: () => request<NotificationsResponse>("GET", "/notifications"),
+    markRead: (ids?: string[]) => request<void>("POST", "/notifications/read", ids ? { ids } : {}),
+    remove: (id: string) => request<void>("DELETE", `/notifications/${id}`),
+    following: () => request<FollowedShowView[]>("GET", "/notifications/follow"),
+    setFollowing: (libraryItemId: string, follow: boolean) =>
+      request<void>(follow ? "PUT" : "DELETE", `/notifications/follow/${libraryItemId}`),
+    settings: () => request<NotificationSettingsView>("GET", "/notifications/settings"),
+    saveWebhook: (input: WebhookInput) => request<NotificationSettingsView>("PUT", "/notifications/settings", input),
+    testWebhook: (input: WebhookInput) => request<{ ok: true }>("POST", "/notifications/settings/test", input),
+    removeWebhook: () => request<void>("DELETE", "/notifications/settings"),
+    checkNow: () => request<{ queued: true }>("POST", "/notifications/check"),
   },
 
   metadataSettings: {

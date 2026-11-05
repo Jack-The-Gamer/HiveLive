@@ -32,6 +32,9 @@ interface TmdbCredits {
 }
 
 interface TmdbDetails extends TmdbSearchResult {
+  /** TV: "Returning Series", "Ended", "Canceled", "In Production", "Planned", "Pilot". */
+  status?: string;
+  seasons?: Array<{ season_number: number; episode_count?: number }>;
   tagline?: string;
   genres?: Array<{ name: string }>;
   runtime?: number;
@@ -138,6 +141,12 @@ export class TmdbClient {
       runtimeMins: d.runtime ?? d.episode_run_time?.[0] ?? null,
       cast,
     };
+  }
+
+  /** A show's status and its seasons, to find episodes we don't have yet. */
+  async tvStatus(tvId: string): Promise<{ status: string | null; seasons: number[] }> {
+    const d = await this.get<TmdbDetails>(`/tv/${encodeURIComponent(tvId)}`);
+    return { status: d.status ?? null, seasons: (d.seasons ?? []).map((s) => s.season_number) };
   }
 
   async season(tvId: string, seasonNumber: number): Promise<EpisodeDetails[]> {

@@ -2,7 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { API_PREFIX } from "@hivelive/shared";
+import { cachedImageUrl } from "@hivelive/shared";
+
+export { cachedImageUrl };
 import { HttpError } from "../lib/errors.js";
 
 /** Raster formats only: SVG can carry script and would run on our origin if opened directly. */
@@ -10,10 +12,6 @@ const TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png",
 const EXT_TYPES = Object.fromEntries(Object.entries(TYPES).map(([t, e]) => [e, t]));
 const MAX_BYTES = 10 * 1024 ** 2;
 
-/** The URL a browser should use for a remote provider image (or null). */
-export function cachedImageUrl(remote: string | null | undefined): string | null {
-  return remote ? `${API_PREFIX}/images?u=${encodeURIComponent(remote)}` : null;
-}
 
 /**
  * Fetches provider artwork (posters, backdrops, cast photos) once and serves it from disk afterwards.

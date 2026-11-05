@@ -2,8 +2,10 @@ import { Compass, Download, Library, LogOut, Search, Settings, type LucideIcon }
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useCurrentUser, useLogout } from "../hooks/useAuth";
 import { useRealtimeSync } from "../hooks/useDownloads";
+import { useNotificationRealtime } from "../hooks/useNotifications";
 import { useWatchRealtime } from "../hooks/useWatch";
 import { Logo } from "./Logo";
+import { NotificationBell } from "./NotificationBell";
 
 export const NAV_ITEMS: Array<{ to: string; label: string; icon: LucideIcon }> = [
   { to: "/discover", label: "Discover", icon: Compass },
@@ -22,6 +24,7 @@ function navClass({ isActive }: { isActive: boolean }) {
 export function AppLayout() {
   useRealtimeSync();
   useWatchRealtime();
+  useNotificationRealtime();
   const { data: user } = useCurrentUser();
   const logout = useLogout();
   const navigate = useNavigate();
@@ -32,7 +35,10 @@ export function AppLayout() {
     <div className="min-h-dvh md:flex">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 p-4 md:flex">
-        <Logo className="px-2 py-1 text-lg" />
+        <div className="flex items-center justify-between">
+          <Logo className="px-2 py-1 text-lg" />
+          <NotificationBell />
+        </div>
         <nav className="mt-8 flex flex-1 flex-col gap-1" aria-label="Main">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} className={navClass}>
@@ -60,6 +66,9 @@ export function AppLayout() {
       {/* Mobile top bar */}
       <header className="flex items-center justify-between border-b border-zinc-800 px-4 py-3 md:hidden">
         <Logo />
+        <div className="ml-auto">
+          <NotificationBell />
+        </div>
         <button
           onClick={signOut}
           className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"

@@ -18,6 +18,7 @@
 - The API's dev script is `node --watch --import tsx`, not `tsx watch`: under `tsx watch` started by the app's launcher, importing webtorrent hangs the process.
 - On Windows, stopping a background task leaves its Node child running (e.g. a mock still holding its port). Find it by command line and stop it.
 - Watch tracking: `TrackingService` (API) owns progress, watched marks, favorites, next-up and Continue Watching; everything is per user. Library list/detail/playback take the user id. Events with a `userId` (e.g. `watch:updated`) only reach that user's sockets (room `user:<id>`).
+- New-episode notifications: the worker's `check-episodes` job (BullMQ job scheduler) runs `createEpisodeSync` (`@hivelive/metadata-adapters`) for followed shows, then `createNotifier` (`apps/worker/src/processors/notify.ts`) creates `Notification` rows, publishes `notification:new` and posts to the user's webhook (`sendWebhook` in `@hivelive/shared/node`, which refuses localhost/link-local unless `WEBHOOK_ALLOW_LOCALHOST`). Followed shows list every episode, so count owned episodes from files, not episode rows.
 - Provider images must go through `cachedImageUrl()` (API image cache), never straight to the browser.
 - Realtime: publish `ServerEvent`s with `publishEvent` (`@hivelive/shared/node`); the API relays them over Socket.IO.
 - New dependencies that run install scripts must be added to `onlyBuiltDependencies` in `pnpm-workspace.yaml`.

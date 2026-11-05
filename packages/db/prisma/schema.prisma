@@ -60,6 +60,8 @@ model User {
   watchProgress          WatchProgress[]
   downloadJobs           DownloadJob[]
   notificationRules      NotificationRule[]
+  notifications          Notification[]
+  notificationSettings   NotificationSettings?
 }
 
 model IndexerConfig {
@@ -124,7 +126,11 @@ model LibraryItem {
   favorites     Favorite[]
   watchProgress WatchProgress[]
   notificationRules NotificationRule[]
+  notifications Notification[]
   downloadJobs  DownloadJob[]
+  /// TV/anime: "airing" | "ended" | "upcoming", from the last episode check (followed shows only).
+  airingStatus     String?
+  episodesSyncedAt DateTime?
 
   @@index([type])
   @@index([title])
@@ -151,6 +157,7 @@ model Episode {
   stillUrl      String?
   file          MediaFile?
   watchProgress WatchProgress[]
+  notifications Notification[]
 
   @@unique([seasonId, episodeNumber])
 }
@@ -268,17 +275,48 @@ model Favorite {
   @@unique([userId, libraryItemId])
 }
 
+/// "Follow this show for new episodes." Delivered in the app, plus the user's webhook if they set one.
 model NotificationRule {
   id            String      @id @default(cuid())
   userId        String
   user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// "Follow this show for new episodes."
   libraryItemId String
   libraryItem   LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
-  /// "in-app" | "webhook"
-  channel       String
-  webhookUrl    String?
+  /// "in-app" for now; per-follow channels may come with notification plugins (blueprint §11).
+  channel       String      @default("in-app")
   createdAt     DateTime    @default(now())
+
+  @@unique([userId, libraryItemId])
+}
+
+/// In-app notifications (the bell). One per user, episode and kind.
+model Notification {
+  id            String       @id @default(cuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "episode-aired" | "episode-added"
+  kind          String
+  libraryItemId String?
+  libraryItem   LibraryItem? @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  episodeId     String?
+  episode       Episode?     @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  title         String
+  body          String?
+  createdAt     DateTime     @default(now())
+  readAt        DateTime?
+
+  @@unique([userId, episodeId, kind])
+  @@index([userId, createdAt])
+}
+
+/// A user's own webhook (Discord, ntfy or plain JSON) for notifications. The URL is encrypted: it often holds a token.
+model NotificationSettings {
+  userId        String   @id
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "discord" | "ntfy" | "json"
+  webhookType   String
+  webhookUrlEnc String
+  updatedAt     DateTime @updatedAt
 }
 
 model Plugin {

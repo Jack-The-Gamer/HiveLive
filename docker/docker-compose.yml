@@ -26,6 +26,9 @@ x-server: &server
     # Streaming while downloading (Settings → Streaming): streams at once, and the port for incoming peers.
     MAX_PREVIEWS: ${MAX_PREVIEWS:-2}
     PREVIEW_TORRENT_PORT: ${PREVIEW_TORRENT_PORT:-0}
+    # New-episode notifications: check interval, and HiveLive's address for links in webhook messages.
+    NEW_EPISODE_CHECK_HOURS: ${NEW_EPISODE_CHECK_HOURS:-6}
+    HIVELIVE_PUBLIC_URL: ${HIVELIVE_PUBLIC_URL:-}
     TZ: ${TZ:-UTC}
   volumes:
     # One folder for both media/ and downloads/: hardlinks only work within a single mount.

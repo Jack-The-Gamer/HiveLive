@@ -117,6 +117,10 @@ export interface LibraryItemDetail extends LibraryItemSummary {
   progress: ProgressView | null;
   /** TV/anime: the episode to play next. */
   nextUp: NextUpView | null;
+  /** TV/anime: you get notified about new episodes. */
+  following: boolean;
+  /** TV/anime, once followed: "airing" | "ended" | "upcoming" (null if not checked yet). */
+  airingStatus: string | null;
 }
 
 /** What the player page needs to know about one file. */

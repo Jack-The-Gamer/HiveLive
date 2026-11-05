@@ -1,5 +1,10 @@
 export const API_PREFIX = "/api/v1";
 
+/** The URL a browser should use for a remote provider image (or null): always through the API's image cache. */
+export function cachedImageUrl(remote: string | null | undefined): string | null {
+  return remote ? `${API_PREFIX}/images?u=${encodeURIComponent(remote)}` : null;
+}
+
 /** Error body returned by every failing API route. */
 export interface ApiErrorBody {
   error: {

@@ -7,6 +7,7 @@ export { AniListClient, ANILIST_API_URL } from "./anilist.js";
 export { TmdbClient, TMDB_API_URL, TMDB_IMAGE_URL } from "./tmdb.js";
 export { decideMatch, normalizeTitle, scoreCandidate, titleSimilarity } from "./match.js";
 export { createEnricher, NO_TMDB_KEY, type Enricher } from "./enrich.js";
+export { createEpisodeSync, type AiringStatus, type EpisodeSync, type EpisodeSyncResult } from "./episodes.js";
 export { OpenSubtitlesClient, OPENSUBTITLES_API_URL, rankSubtitles } from "./opensubtitles.js";
 export {
   createSubtitleService,

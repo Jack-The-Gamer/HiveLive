@@ -20,8 +20,8 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - play anything, with FFmpeg converting what the browser can't play, audio track switching, and subtitles extracted from MKV files
   - streaming while downloading: watch a search result straight from the swarm, then **Add to library** (off until an admin turns it on)
 - **Phase 4, in progress:**
-  - done: resume where you left off, Continue Watching, watched marks, Up next between episodes, and favorites
-  - next: following shows with new-episode notifications, then recommendations
+  - done: resume where you left off, Continue Watching, watched marks, Up next between episodes, favorites, and following shows with new-episode notifications (in the app and by webhook)
+  - next: recommendations ("Because you watched…")
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -237,6 +237,19 @@ Everything here is per user: each person in the household has their own progress
 - **Other devices:** your progress reaches your other open tabs and devices right away, over the same live connection as downloads.
 - Streams while downloading aren't tracked until the video is in the library.
 
+### New episodes
+
+- **Follow** a show or anime from its page (the bell button). HiveLive fetches its full episode list, so the page also shows episodes you don't have yet: **Find** searches your indexers for one that has aired, and future ones show their air date.
+- **Checks:** the worker looks for new episodes of followed shows every 6 hours (`NEW_EPISODE_CHECK_HOURS`), using TMDB for TV and AniList's airing schedule for anime. Ended shows are rechecked weekly. Admins can run a check now from **Settings → Notifications**.
+- **Notifications** appear under the bell straight away:
+  - "S02E03 is out", with a link that searches for it
+  - "S02E03 is ready to watch", once it's in your library, with a link that plays it
+  - You only hear about episodes that aired on or after the day you followed, and never twice.
+- **Webhook (optional, per user):** Discord, ntfy, or any URL that accepts JSON, in **Settings → Notifications**. HiveLive sends a message when you save, so a typo shows up right away. The URL is stored encrypted and only its host is shown afterwards.
+  - Webhooks can't point at the HiveLive server itself (localhost) or link-local addresses; home-network addresses (a self-hosted ntfy) are fine.
+  - Set `HIVELIVE_PUBLIC_URL` (e.g. `https://hivelive.example.com`) to include links in webhook messages.
+- **Trying it with the mocks:** in `pnpm mock:metadata`, Pioneer One's season 2 is "airing" (an episode a week ago, one today, one next week) and "Mock Anime Three" is releasing.
+
 ### Discover
 
 - **Layout:** a hero carousel of trending titles, then rows for Recently added (from your library), Trending movies, Trending TV and Trending anime.
@@ -298,6 +311,7 @@ docs/        Concept, blueprint, and addenda
 - The Docker stack keeps media and downloads in one `/data` mount (blueprint: separate `media` and `downloads` volumes), because hardlinks don't work across mounts.
 - The WebTorrent engine runs inside the API process (blueprint: in the worker), so its streams can be served without a hop between processes. The player polls the stream's status every 2 seconds instead of subscribing over Socket.IO.
 - "Add to library" downloads the torrent again with qBittorrent rather than reusing the streamed pieces, since qBittorrent may run on another machine or in another container. Streaming carries on while it downloads.
+- Webhooks are set per user (Settings → Notifications) rather than per followed show (blueprint: a webhook URL on each `NotificationRule`). New episodes come from re-reading followed shows' episode lists on TMDB/AniList, not from TVDB/TMDB calendars.
 - Watch progress is saved per media file (`PUT /api/v1/watch/files/:fileId/progress`), since that's what the player knows; the server works out whether it's a movie or an episode. Favorites are `PUT`/`DELETE /api/v1/watch/favorites/:id` (blueprint: `POST`/`DELETE /favorites/:id`).
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

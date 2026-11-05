@@ -28,14 +28,16 @@ const MOVIES = [
   { id: 653, title: "Nosferatu", original: "Nosferatu, eine Symphonie des Grauens", date: "1922-02-16", popularity: 18, genres: ["Horror"], runtime: 94 },
 ];
 const SHOWS = [
-  { id: 31911, name: "Pioneer One", date: "2010-06-16", popularity: 5, genres: ["Drama", "Sci-Fi & Fantasy"], seasons: { 1: 6 } },
-  { id: 2316, name: "The Office", date: "2005-03-24", popularity: 200, genres: ["Comedy"], seasons: { 1: 6 } },
-  { id: 2996, name: "The Office", date: "2001-07-09", popularity: 60, genres: ["Comedy"], seasons: { 1: 6 } },
+  // Season 2 is "airing": episode 1 aired a week ago, episode 2 today, episode 3 airs next week (relative to now).
+  { id: 31911, name: "Pioneer One", date: "2010-06-16", popularity: 5, genres: ["Drama", "Sci-Fi & Fantasy"], seasons: { 1: 6, 2: "airing" }, status: "Returning Series" },
+  { id: 2316, name: "The Office", date: "2005-03-24", popularity: 200, genres: ["Comedy"], seasons: { 1: 6 }, status: "Ended" },
+  { id: 2996, name: "The Office", date: "2001-07-09", popularity: 60, genres: ["Comedy"], seasons: { 1: 6 }, status: "Ended" },
 ];
 const ANIME = [
   { id: 154587, english: "Frieren: Beyond Journey's End", romaji: "Sousou no Frieren", native: "葬送のフリーレン", year: 2023, score: 91, genres: ["Adventure", "Drama", "Fantasy"] },
   { id: 900001, english: "Mock Anime Two", romaji: "Mokku Anime Tsuu", native: null, year: 2025, score: 78, genres: ["Comedy"] },
-  { id: 900002, english: "Mock Anime Three", romaji: "Mokku Anime Surii", native: null, year: 2026, score: null, genres: ["Action"] },
+  // Releasing: episodes 1–3 have aired (the last an hour ago), episode 4 airs next week.
+  { id: 900002, english: "Mock Anime Three", romaji: "Mokku Anime Surii", native: null, year: 2026, score: null, genres: ["Action"], airing: true },
 ];
 
 // ---- tiny PNG encoder (solid colour) ----
@@ -119,6 +121,28 @@ function aniMedia(a) {
     duration: 24,
     characters: { edges: [{ node: { name: { full: "Mock Character" } }, voiceActors: [{ name: { full: "Mock Voice Actor" }, image: { large: null } }] }] },
   };
+}
+
+const DAY_MS = 86_400_000;
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+/** Episodes of a mock season; "airing" seasons are dated around today. */
+function seasonEpisodes(show, n) {
+  const spec = show.seasons[n];
+  if (!spec) return null;
+  const now = Date.now();
+  const dates = spec === "airing" ? [now - 7 * DAY_MS, now, now + 7 * DAY_MS] : Array.from({ length: spec }, (_, i) => Date.UTC(2010, Math.min(8, i), 1));
+  return dates.map((d, i) => ({
+    episode_number: i + 1,
+    name: `Mock Episode ${i + 1}`,
+    overview: `(Mock data) What happens in episode ${i + 1}.`,
+    air_date: isoDay(d),
+    still_path: `/still-${show.id}-${n}-${i + 1}.png`,
+  }));
+}
+function aniAiring(a) {
+  const now = Math.floor(Date.now() / 1000);
+  const nodes = a.airing ? [now - 14 * 86_400, now - 7 * 86_400, now - 3600, now + 7 * 86_400].map((t, i) => ({ episode: i + 1, airingAt: t })) : [];
+  return { status: a.airing ? "RELEASING" : "FINISHED", episodes: a.airing ? 12 : 24, airingSchedule: { pageInfo: { hasNextPage: false }, nodes } };
 }
 
 /** @param {{ port?: number, apiKey?: string }} [options] */
@@ -205,6 +229,7 @@ export async function startMockMetadata(options = {}) {
         return json(200, { data: { Page: { media: found.map(aniMedia) } } });
       }
       const a = ANIME.find((x) => x.id === variables.id);
+      if (a && query.includes("airingSchedule")) return json(200, { data: { Media: aniAiring(a) } });
       return a ? json(200, { data: { Media: aniMedia(a) } }) : json(200, { data: null, errors: [{ message: "Not Found.", status: 404 }] });
     }
 
@@ -257,22 +282,16 @@ export async function startMockMetadata(options = {}) {
         vote_average: 6.8,
         vote_count: 50,
         episode_run_time: [42],
+        status: show.status,
+        seasons: Object.keys(show.seasons).map((n) => ({ season_number: Number(n) })),
         credits: credits(show.id),
       });
     }
     if ((m = path.match(/^\/tv\/(\d+)\/season\/(\d+)$/))) {
       const show = SHOWS.find((x) => x.id === Number(m[1]));
-      const count = show?.seasons[Number(m[2])];
-      if (!count) return json(404, { status_message: "Not found" });
-      return json(200, {
-        episodes: Array.from({ length: count }, (_, i) => ({
-          episode_number: i + 1,
-          name: `Mock Episode ${i + 1}`,
-          overview: `(Mock data) What happens in episode ${i + 1}.`,
-          air_date: `2010-0${Math.min(9, i + 1)}-01`,
-          still_path: `/still-${show.id}-${m[2]}-${i + 1}.png`,
-        })),
-      });
+      const episodes = show ? seasonEpisodes(show, Number(m[2])) : null;
+      if (!episodes) return json(404, { status_message: "Not found" });
+      return json(200, { episodes });
     }
     return json(404, { status_message: "Not found" });
   });

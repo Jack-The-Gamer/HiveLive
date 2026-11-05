@@ -20,6 +20,10 @@ const envSchema = z.object({
   PREVIEW_TORRENT_PORT: z.coerce.number().int().min(0).max(65535).default(0),
   /** "magnet-peers" turns off DHT/trackers (tests and the mock seeder). */
   PREVIEW_DISCOVERY: z.enum(["public", "magnet-peers"]).default("public"),
+  /** HiveLive's address as people open it, for links in webhook messages (optional). */
+  HIVELIVE_PUBLIC_URL: z.url().optional().or(z.literal("")),
+  /** Allow webhooks to localhost (off: a webhook mustn't be a way to reach the server itself). */
+  WEBHOOK_ALLOW_LOCALHOST: z.enum(["true", "false"]).default("false"),
   HIVELIVE_MASTER_KEY: z
     .string({ error: "HIVELIVE_MASTER_KEY is required" })
     .refine((v) => Buffer.from(v, "base64").length === 32, "HIVELIVE_MASTER_KEY must be 32 bytes, base64-encoded"),
@@ -46,6 +50,8 @@ export interface Config {
   /** How many FFmpeg conversions may run at once (they're CPU-heavy). */
   maxTranscodes: number;
   preview: { maxSessions: number; port: number; discovery: "public" | "magnet-peers" };
+  publicUrl: string | null;
+  allowLocalhostWebhooks: boolean;
   /** Hosts the image cache may fetch from. */
   imageHosts: string[];
   /** Provider endpoints (overridable to point at mocks). */
@@ -75,6 +81,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     imageCacheDir: join(resolveDataPath(env.CACHE_ROOT || "./data/cache"), "images"),
     maxTranscodes: e.MAX_TRANSCODES,
     preview: { maxSessions: e.MAX_PREVIEWS, port: e.PREVIEW_TORRENT_PORT, discovery: e.PREVIEW_DISCOVERY },
+    publicUrl: e.HIVELIVE_PUBLIC_URL || null,
+    allowLocalhostWebhooks: e.WEBHOOK_ALLOW_LOCALHOST === "true",
     imageHosts: allowedImageHosts(env),
     providers: providerUrls(env),
   };

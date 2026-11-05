@@ -4,3 +4,4 @@ export { EVENTS_CHANNEL, publishEvent } from "./events.js";
 export { findWorkspaceRoot, isInside, mapRemotePath, resolveDataPath, resolveMediaRoot } from "./paths.js";
 export { SecretBox } from "./secret-box.js";
 export { movieHash } from "./movie-hash.js";
+export { checkWebhookUrl, sendWebhook, WebhookError } from "./webhook.js";

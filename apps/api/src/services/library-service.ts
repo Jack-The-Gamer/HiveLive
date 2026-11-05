@@ -24,14 +24,12 @@ import type { TrackingService } from "./tracking-service.js";
 const NO_WATCH_STATE: ItemWatchState = { status: "unwatched", progress: null, unwatchedEpisodes: 0, favorite: false };
 
 type SummaryRow = LibraryItem & {
-  files: Pick<MediaFile, "sizeBytes" | "resolution" | "episodeId">[];
-  seasons: { _count: { episodes: number } }[];
+  files: (Pick<MediaFile, "sizeBytes" | "resolution" | "episodeId"> & { episode: { seasonId: string } | null })[];
 };
 
-const summaryInclude = {
-  files: { select: { sizeBytes: true, resolution: true, episodeId: true } },
-  seasons: { select: { _count: { select: { episodes: true } } } },
-} as const;
+/** Counts come from files: followed shows also list episodes you don't have yet. */
+const fileSummarySelect = { sizeBytes: true, resolution: true, episodeId: true, episode: { select: { seasonId: true } } } as const;
+const summaryInclude = { files: { select: fileSummarySelect } } as const;
 
 /** Include with media files so views can list their subtitle languages. */
 const withSubtitleLanguages = { subtitles: { select: { language: true } } } as const;
@@ -69,8 +67,8 @@ export class LibraryService {
       posterUrl: cachedImageUrl(item.posterUrl),
       addedAt: item.addedAt.toISOString(),
       fileCount: item.files.length,
-      episodeCount: item.seasons.reduce((n, s) => n + s._count.episodes, 0),
-      seasonCount: item.seasons.length,
+      episodeCount: new Set(item.files.flatMap((f) => (f.episodeId ? [f.episodeId] : []))).size,
+      seasonCount: new Set(item.files.flatMap((f) => (f.episode ? [f.episode.seasonId] : []))).size,
       totalBytes: item.files.reduce((n, f) => n + Number(f.sizeBytes), 0),
       resolutions: [...new Set(item.files.flatMap((f) => (f.resolution ? [f.resolution] : [])))].sort().reverse(),
       rating: item.rating,
@@ -123,7 +121,7 @@ export class LibraryService {
 
     const allFiles = await this.deps.prisma.mediaFile.findMany({
       where: { libraryItemId: id },
-      select: { sizeBytes: true, resolution: true, episodeId: true },
+      select: fileSummarySelect,
     });
     const provider = item.metadataProvider as MetadataProvider | null;
     const externalUrl =
@@ -135,11 +133,12 @@ export class LibraryService {
     const cast = Array.isArray(item.cast) ? (item.cast as unknown as CastMember[]) : [];
     const { tracking } = this.deps;
     const episodeIds = item.seasons.flatMap((s) => s.episodes.map((e) => e.id));
-    const [states, episodeProgress, progress, nextUp] = await Promise.all([
+    const [states, episodeProgress, progress, nextUp, following] = await Promise.all([
       tracking.states(userId, [item]),
       tracking.episodeProgress(userId, episodeIds),
       item.type === "MOVIE" ? tracking.movieProgress(userId, id) : null,
       item.type === "MOVIE" ? null : tracking.nextUp(userId, id),
+      this.deps.prisma.notificationRule.count({ where: { userId, libraryItemId: id } }).then((n) => n > 0),
     ]);
 
     return {
@@ -170,6 +169,8 @@ export class LibraryService {
       })),
       progress,
       nextUp,
+      following,
+      airingStatus: item.airingStatus,
     };
   }
 

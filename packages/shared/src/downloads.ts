@@ -1,3 +1,4 @@
+import type { NotificationEvent } from "./notifications.js";
 import type { WatchUpdatedEvent } from "./tracking.js";
 import { z } from "zod";
 
@@ -96,4 +97,5 @@ export type ServerEvent =
   /** A library item's metadata changed (e.g. a lookup finished). */
   | { type: "library:updated"; libraryItemId: string }
   /** Only delivered to that user's browsers. */
-  | WatchUpdatedEvent;
+  | WatchUpdatedEvent
+  | NotificationEvent;

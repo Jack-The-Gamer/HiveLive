@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Check, CircleCheck, ExternalLink, Heart, Play, RefreshCw, Star, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Bell, BellRing, Check, CircleCheck, ExternalLink, Heart, Play, RefreshCw, Search, Star, Trash2, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { isResumable, MEDIA_TYPE_LABELS, type EpisodeView, type MediaFileView, type ProgressView, type SeasonView } from "@hivelive/shared";
@@ -7,6 +7,7 @@ import { Poster } from "../components/library/Poster";
 import { Badge, Button, FormAlert } from "../components/ui";
 import { useCurrentUser } from "../hooks/useAuth";
 import { useLibraryItem, useLibraryRealtime, useRefreshMetadata, useRemoveLibraryItem } from "../hooks/useLibrary";
+import { useSetFollowing } from "../hooks/useNotifications";
 import { useWatchActions } from "../hooks/useWatch";
 import { formatBytes } from "../lib/format";
 
@@ -17,6 +18,11 @@ const PLAYABLE_HINT = {
 } as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Air dates are calendar dates stored as UTC midnight: compare and show them in UTC so they don't shift a day. */
+const hasAired = (e: EpisodeView) => e.airDate !== null && new Date(e.airDate).getTime() <= Date.now();
+const airDateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+const AIRING_LABEL: Record<string, string> = { airing: "Airing", ended: "Ended", upcoming: "Upcoming" };
 
 function clock(secs: number) {
   const h = Math.floor(secs / 3600);
@@ -83,12 +89,33 @@ function WatchedToggle({ watched, label, onChange, disabled }: { watched: boolea
   );
 }
 
-function EpisodeRow({ e, isNext, onWatched, busy }: { e: EpisodeView; isNext: boolean; onWatched: (w: boolean) => void; busy: boolean }) {
+function EpisodeRow({
+  e,
+  code,
+  showTitle,
+  isNext,
+  onWatched,
+  busy,
+}: {
+  e: EpisodeView;
+  /** "S01E02", for searching. */
+  code: string;
+  showTitle: string;
+  isNext: boolean;
+  onWatched: (w: boolean) => void;
+  busy: boolean;
+}) {
   const watched = e.progress?.watched ?? false;
   const resumable = isResumable(e.progress);
+  const aired = hasAired(e);
+  const missing = !e.file;
   return (
-    <li className={`flex items-start gap-3 p-3 ${isNext ? "bg-amber-400/5" : ""}`}>
-      <WatchedToggle watched={watched} label={`Episode ${e.episodeNumber}`} onChange={onWatched} disabled={busy} />
+    <li className={`flex items-start gap-3 p-3 ${isNext ? "bg-amber-400/5" : ""} ${missing && !aired ? "opacity-60" : ""}`}>
+      {e.file || aired ? (
+        <WatchedToggle watched={watched} label={`Episode ${e.episodeNumber}`} onChange={onWatched} disabled={busy} />
+      ) : (
+        <span className="w-7 shrink-0" aria-hidden="true" />
+      )}
       {e.stillUrl ? (
         <div className="relative hidden w-32 shrink-0 sm:block">
           <img src={e.stillUrl} alt="" loading="lazy" className={`aspect-video w-full rounded-md bg-zinc-800 object-cover ${watched ? "opacity-50" : ""}`} />
@@ -113,19 +140,33 @@ function EpisodeRow({ e, isNext, onWatched, busy }: { e: EpisodeView; isNext: bo
         {!e.stillUrl && <ProgressBar progress={e.progress} className="mt-1.5 max-w-48" />}
         {e.file && <FileLine file={e.file} />}
       </div>
-      {e.file && <PlayLink file={e.file} label={resumable ? "Resume" : "Play"} />}
+      {e.file ? (
+        <PlayLink file={e.file} label={resumable ? "Resume" : "Play"} />
+      ) : aired ? (
+        <Link
+          to={`/search?q=${encodeURIComponent(`${showTitle} ${code}`)}`}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-zinc-300 hover:bg-zinc-800"
+          title="Not in your library yet"
+        >
+          <Search className="size-3.5" aria-hidden="true" /> Find
+        </Link>
+      ) : (
+        <span className="shrink-0 pt-1 text-xs whitespace-nowrap text-zinc-500">{e.airDate ? `Airs ${airDateLabel(e.airDate)}` : "Not aired yet"}</span>
+      )}
     </li>
   );
 }
 
 function SeasonHeader({ season, onWatched, busy }: { season: SeasonView; onWatched: (w: boolean) => void; busy: boolean }) {
-  const watched = season.episodes.filter((e) => e.progress?.watched).length;
-  const all = watched === season.episodes.length && watched > 0;
+  // Episodes that haven't aired (and aren't here) can't be watched yet, so they don't count.
+  const watchable = season.episodes.filter((e) => e.file || hasAired(e));
+  const watched = watchable.filter((e) => e.progress?.watched).length;
+  const all = watched === watchable.length && watched > 0;
   return (
     <summary className="flex cursor-pointer list-none items-center gap-3 p-4">
       <span className="font-semibold whitespace-nowrap">{season.seasonNumber === 0 ? "Specials" : `Season ${season.seasonNumber}`}</span>
       <span className="text-sm whitespace-nowrap text-zinc-500">
-        {watched > 0 ? `${watched} of ${season.episodes.length} watched` : `${season.episodes.length} episode${season.episodes.length === 1 ? "" : "s"}`}
+        {watched > 0 ? `${watched} of ${watchable.length} watched` : `${season.episodes.length} episode${season.episodes.length === 1 ? "" : "s"}`}
       </span>
       <button
         type="button"
@@ -151,6 +192,7 @@ export function LibraryItemPage() {
   const remove = useRemoveLibraryItem();
   const refresh = useRefreshMetadata(id);
   const { setWatched, setFavorite } = useWatchActions(id);
+  const setFollowing = useSetFollowing(id);
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
   const [fixing, setFixing] = useState(false);
@@ -204,9 +246,11 @@ export function LibraryItemPage() {
                 {item.runtimeMins && <span>{item.runtimeMins} min</span>}
                 {item.type !== "MOVIE" && (
                   <span>
-                    {item.seasonCount} season{item.seasonCount === 1 ? "" : "s"} · {item.episodeCount} episode
-                    {item.episodeCount === 1 ? "" : "s"}
+                    {item.episodeCount} episode{item.episodeCount === 1 ? "" : "s"} in your library
                   </span>
+                )}
+                {item.airingStatus && AIRING_LABEL[item.airingStatus] && (
+                  <Badge tone={item.airingStatus === "airing" ? "green" : "neutral"}>{AIRING_LABEL[item.airingStatus]}</Badge>
                 )}
                 <span className="text-zinc-500">{formatBytes(item.totalBytes)}</span>
               </div>
@@ -247,6 +291,23 @@ export function LibraryItemPage() {
                   <Heart className={`size-4 ${watch.favorite ? "fill-rose-400 text-rose-400" : ""}`} aria-hidden="true" />
                   {watch.favorite ? "Favorite" : "Add to favorites"}
                 </Button>
+                {!isMovie && (
+                  <Button
+                    variant="ghost"
+                    className="px-3 py-1.5"
+                    aria-pressed={item.following}
+                    disabled={setFollowing.isPending}
+                    onClick={() => setFollowing.mutate(!item.following)}
+                    title={item.following ? "You'll be notified about new episodes. Click to stop." : "Get notified when new episodes air or arrive"}
+                  >
+                    {item.following ? (
+                      <BellRing className="size-4 text-amber-300" aria-hidden="true" />
+                    ) : (
+                      <Bell className="size-4" aria-hidden="true" />
+                    )}
+                    {item.following ? "Following" : "Follow"}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   className="px-3 py-1.5"
@@ -323,8 +384,8 @@ export function LibraryItemPage() {
           </Button>
         </div>
       )}
-      {(remove.error ?? refresh.error ?? setWatched.error ?? setFavorite.error) && (
-        <FormAlert>{(remove.error ?? refresh.error ?? setWatched.error ?? setFavorite.error)!.message}</FormAlert>
+      {(remove.error ?? refresh.error ?? setWatched.error ?? setFavorite.error ?? setFollowing.error) && (
+        <FormAlert>{(remove.error ?? refresh.error ?? setWatched.error ?? setFavorite.error ?? setFollowing.error)!.message}</FormAlert>
       )}
 
       {item.cast.length > 0 && (
@@ -380,6 +441,8 @@ export function LibraryItemPage() {
               <EpisodeRow
                 key={e.id}
                 e={e}
+                code={`S${pad(season.seasonNumber)}E${pad(e.episodeNumber)}`}
+                showTitle={item.title}
                 isNext={nextUp?.episodeId === e.id}
                 busy={watchBusy}
                 onWatched={(w) => setWatched.mutate({ target: { kind: "episode", id: e.id }, watched: w })}
