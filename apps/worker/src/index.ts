@@ -1,9 +1,11 @@
 import { Queue, Worker, type Processor } from "bullmq";
 import { Redis } from "ioredis";
 import { createPrismaClient } from "@hivelive/db";
-import { QUEUES, type QueueName } from "@hivelive/shared";
+import { AniListClient, createEnricher, providerUrls, tmdbFromSettings } from "@hivelive/metadata-adapters";
+import { QUEUES, type EnrichJobData, type QueueName } from "@hivelive/shared";
 import { loadWorkspaceEnv, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
 import { createDownloadSync } from "./download-sync.js";
+import { enrichProcessor } from "./processors/enrich-metadata.js";
 import { createOrganizer, type OrganizeJobData } from "./processors/organize-library.js";
 import { processSystemJob } from "./processors/system.js";
 
@@ -20,13 +22,30 @@ const prisma = createPrismaClient(DATABASE_URL);
 const secrets = new SecretBox(Buffer.from(HIVELIVE_MASTER_KEY, "base64"));
 const mediaRoot = resolveMediaRoot();
 
-const organizer = createOrganizer({ prisma, redis, mediaRoot });
+const urls = providerUrls();
+const enricher = createEnricher({
+  prisma,
+  getTmdb: tmdbFromSettings(prisma, secrets),
+  anilist: new AniListClient(urls.anilistApi),
+});
+const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection });
+
+const organizer = createOrganizer({
+  prisma,
+  redis,
+  mediaRoot,
+  onOrganized: async (libraryItemId) => {
+    await enrichQueue.add("enrich", { libraryItemId }, { removeOnComplete: 100, removeOnFail: 100 });
+  },
+});
 const organizeQueue = new Queue<OrganizeJobData>(QUEUES.organizeLibrary, { connection });
 
 const processors: Partial<Record<QueueName, { processor: Processor; concurrency: number }>> = {
   [QUEUES.system]: { processor: processSystemJob, concurrency: 2 },
   // One at a time, so two downloads of the same show can't create duplicate library entries.
   [QUEUES.organizeLibrary]: { processor: organizer.processor, concurrency: 1 },
+  // Providers are rate-limited anyway; one at a time keeps it simple.
+  [QUEUES.enrichMetadata]: { processor: enrichProcessor(enricher, redis), concurrency: 1 },
 };
 
 const workers = Object.entries(processors).map(([queue, { processor, concurrency }]) => {
@@ -54,7 +73,7 @@ async function shutdown(signal: string) {
   console.log(`${signal} received, finishing active jobs...`);
   downloadSync.stop();
   await Promise.all(workers.map((w) => w.close()));
-  await organizeQueue.close();
+  await Promise.all([organizeQueue.close(), enrichQueue.close()]);
   await Promise.allSettled([connection.quit(), redis.quit(), prisma.$disconnect()]);
   process.exit(0);
 }

@@ -91,4 +91,6 @@ export interface DownloadClientTestResult {
 /** Pushed to every signed-in browser over Socket.IO. */
 export type ServerEvent =
   | { type: "download:updated"; download: DownloadView }
-  | { type: "download:removed"; id: string };
+  | { type: "download:removed"; id: string }
+  /** A library item's metadata changed (e.g. a lookup finished). */
+  | { type: "library:updated"; libraryItemId: string };

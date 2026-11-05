@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CastMember, MatchStatus, MetadataProvider } from "./metadata.js";
 
 export const MEDIA_TYPES = ["MOVIE", "TV", "ANIME"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
@@ -55,6 +56,9 @@ export interface EpisodeView {
   id: string;
   episodeNumber: number;
   title: string | null;
+  overview: string | null;
+  airDate: string | null;
+  stillUrl: string | null;
   file: MediaFileView | null;
 }
 
@@ -75,10 +79,22 @@ export interface LibraryItemSummary {
   seasonCount: number;
   totalBytes: number;
   resolutions: string[];
+  rating: number | null;
+  matchStatus: MatchStatus;
 }
 
 export interface LibraryItemDetail extends LibraryItemSummary {
   overview: string | null;
+  originalTitle: string | null;
+  tagline: string | null;
+  backdropUrl: string | null;
+  genres: string[];
+  runtimeMins: number | null;
+  cast: CastMember[];
+  metadataProvider: MetadataProvider | null;
+  /** Link to the title on TMDB/AniList, once matched. */
+  externalUrl: string | null;
+  metadataNote: string | null;
   /** Files attached directly to the item (movies). */
   files: MediaFileView[];
   seasons: SeasonView[];

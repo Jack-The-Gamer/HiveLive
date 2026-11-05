@@ -13,6 +13,9 @@ import {
   type LibraryItemDetail,
   type LibraryItemSummary,
   type LoginRequest,
+  type MetadataCandidate,
+  type MetadataProvider,
+  type MetadataSettingsView,
   type PlaybackInfo,
   type PublicUser,
   type SearchResponse,
@@ -77,6 +80,22 @@ export const api = {
     detail: (id: string) => request<LibraryItemDetail>("GET", `/library/${id}`),
     remove: (id: string, deleteFiles: boolean) => request<void>("DELETE", `/library/${id}?deleteFiles=${deleteFiles}`),
     playback: (fileId: string) => request<PlaybackInfo>("GET", `/library/files/${fileId}/playback`),
+    matchCandidates: (id: string, query: { q?: string; year?: number }) => {
+      const qs = new URLSearchParams();
+      if (query.q) qs.set("q", query.q);
+      if (query.year) qs.set("year", String(query.year));
+      return request<MetadataCandidate[]>("GET", `/library/${id}/match?${qs}`);
+    },
+    applyMatch: (id: string, provider: MetadataProvider, externalId: string) =>
+      request<LibraryItemDetail>("POST", `/library/${id}/match`, { provider, externalId }),
+    refreshMetadata: (id: string) => request<{ queued: true }>("POST", `/library/${id}/refresh`),
+  },
+
+  metadataSettings: {
+    get: () => request<MetadataSettingsView>("GET", "/settings/metadata"),
+    save: (tmdbApiKey: string) =>
+      request<MetadataSettingsView & { queued: number }>("PUT", "/settings/metadata", { tmdbApiKey }),
+    remove: () => request<void>("DELETE", "/settings/metadata"),
   },
 
   /** URL for <video src>. Same-origin, so the session cookie is sent automatically. */

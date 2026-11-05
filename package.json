@@ -17,7 +17,8 @@
     "db:migrate": "pnpm --filter @hivelive/db migrate",
     "db:studio": "pnpm --filter @hivelive/db studio",
     "mock:indexer": "node scripts/mock-indexer.mjs",
-    "mock:qbittorrent": "node scripts/mock-qbittorrent.mjs"
+    "mock:qbittorrent": "node scripts/mock-qbittorrent.mjs",
+    "mock:metadata": "node scripts/mock-metadata.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.7.2",

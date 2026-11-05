@@ -6,6 +6,17 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev"],
       "port": 5173
+    },
+    {
+      "name": "hivelive-dev-mocks",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev"],
+      "port": 5173,
+      "env": {
+        "TMDB_API_URL": "http://127.0.0.1:8095/3",
+        "TMDB_IMAGE_URL": "http://127.0.0.1:8095/t/p",
+        "ANILIST_API_URL": "http://127.0.0.1:8095/graphql"
+      }
     }
   ]
 }

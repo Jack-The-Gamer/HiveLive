@@ -3,6 +3,8 @@ import { basename, dirname, relative } from "node:path";
 import type { LibraryItem, MediaFile, Prisma, PrismaClient } from "@hivelive/db";
 import {
   playabilityOf,
+  type CastMember,
+  type MetadataProvider,
   type LibraryItemDetail,
   type LibraryItemSummary,
   type LibraryQuery,
@@ -11,6 +13,7 @@ import {
 } from "@hivelive/shared";
 import { isInside } from "@hivelive/shared/node";
 import { HttpError } from "../lib/errors.js";
+import { cachedImageUrl } from "./image-cache.js";
 
 type SummaryRow = LibraryItem & {
   files: Pick<MediaFile, "sizeBytes" | "resolution" | "episodeId">[];
@@ -43,13 +46,15 @@ export class LibraryService {
       type: item.type,
       title: item.title,
       year: item.year,
-      posterUrl: item.posterUrl,
+      posterUrl: cachedImageUrl(item.posterUrl),
       addedAt: item.addedAt.toISOString(),
       fileCount: item.files.length,
       episodeCount: item.seasons.reduce((n, s) => n + s._count.episodes, 0),
       seasonCount: item.seasons.length,
       totalBytes: item.files.reduce((n, f) => n + Number(f.sizeBytes), 0),
       resolutions: [...new Set(item.files.flatMap((f) => (f.resolution ? [f.resolution] : [])))].sort().reverse(),
+      rating: item.rating,
+      matchStatus: item.matchStatus,
     };
   }
 
@@ -95,9 +100,27 @@ export class LibraryService {
       where: { libraryItemId: id },
       select: { sizeBytes: true, resolution: true, episodeId: true },
     });
+    const provider = item.metadataProvider as MetadataProvider | null;
+    const externalUrl =
+      provider === "tmdb" && item.tmdbId
+        ? `https://www.themoviedb.org/${item.type === "MOVIE" ? "movie" : "tv"}/${item.tmdbId}`
+        : provider === "anilist" && item.anilistId
+          ? `https://anilist.co/anime/${item.anilistId}`
+          : null;
+    const cast = Array.isArray(item.cast) ? (item.cast as unknown as CastMember[]) : [];
+
     return {
       ...this.summary({ ...item, files: allFiles }),
       overview: item.overview,
+      originalTitle: item.originalTitle,
+      tagline: item.tagline,
+      backdropUrl: cachedImageUrl(item.backdropUrl),
+      genres: item.genres,
+      runtimeMins: item.runtimeMins,
+      cast: cast.map((c) => ({ ...c, photoUrl: cachedImageUrl(c.photoUrl) })),
+      metadataProvider: provider,
+      externalUrl,
+      metadataNote: item.metadataNote,
       files: item.files.map((f) => this.fileView(f)),
       seasons: item.seasons.map((s) => ({
         seasonNumber: s.seasonNumber,
@@ -105,6 +128,9 @@ export class LibraryService {
           id: e.id,
           episodeNumber: e.episodeNumber,
           title: e.title,
+          overview: e.overview,
+          airDate: e.airDate?.toISOString() ?? null,
+          stillUrl: cachedImageUrl(e.stillUrl),
           file: e.file ? this.fileView(e.file) : null,
         })),
       })),

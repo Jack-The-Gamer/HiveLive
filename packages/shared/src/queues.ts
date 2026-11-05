@@ -5,4 +5,8 @@ export const QUEUES = {
   enrichMetadata: "enrich-metadata",
 } as const;
 
+export interface EnrichJobData {
+  libraryItemId: string;
+}
+
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

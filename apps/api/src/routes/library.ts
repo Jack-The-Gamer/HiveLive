@@ -1,14 +1,20 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { FastifyPluginAsync } from "fastify";
-import { deleteLibraryItemQuerySchema, libraryQuerySchema } from "@hivelive/shared";
+import {
+  applyMatchSchema,
+  deleteLibraryItemQuerySchema,
+  libraryQuerySchema,
+  matchSearchQuerySchema,
+} from "@hivelive/shared";
+import { publishEvent } from "@hivelive/shared/node";
 import { HttpError } from "../lib/errors.js";
 import { mimeFor, parseRange } from "../lib/range.js";
 import type { RouteDeps } from "../app.js";
 
 type IdParams = { Params: { id: string } };
 
-export const libraryRoutes: FastifyPluginAsync<RouteDeps> = async (app, { library, guards }) => {
+export const libraryRoutes: FastifyPluginAsync<RouteDeps> = async (app, { library, metadata, guards, redis }) => {
   app.get("/", { preHandler: guards.requireAuth }, (req) => library.list(libraryQuerySchema.parse(req.query)));
 
   app.get<IdParams>("/:id", { preHandler: guards.requireAuth }, (req) => library.detail(req.params.id));
@@ -20,6 +26,25 @@ export const libraryRoutes: FastifyPluginAsync<RouteDeps> = async (app, { librar
   });
 
   app.get<IdParams>("/files/:id/playback", { preHandler: guards.requireAuth }, (req) => library.playback(req.params.id));
+
+  // ---- metadata (admin) ----
+
+  /** Candidates for "Fix match". Optional q/year override the item's own title/year. */
+  app.get<IdParams>("/:id/match", { preHandler: guards.requireAdmin }, (req) =>
+    metadata.search(req.params.id, matchSearchQuerySchema.parse(req.query)),
+  );
+
+  app.post<IdParams>("/:id/match", { preHandler: guards.requireAdmin }, async (req) => {
+    const { provider, externalId } = applyMatchSchema.parse(req.body);
+    await metadata.apply(req.params.id, provider, externalId);
+    await publishEvent(redis, { type: "library:updated", libraryItemId: req.params.id });
+    return library.detail(req.params.id);
+  });
+
+  app.post<IdParams>("/:id/refresh", { preHandler: guards.requireAdmin }, async (req, reply) => {
+    await metadata.refresh(req.params.id);
+    return reply.code(202).send({ queued: true });
+  });
 };
 
 /** GET /stream/:id: byte-range streaming of a library file (blueprint §8.3, §17.3). */

@@ -9,7 +9,9 @@
 - API and worker tests hit real Postgres/Redis (`hivelive_test` DB, Redis DB 15). Docker must be up. They share that DB, so `pnpm test` runs packages one at a time.
 - Windows: `prisma generate` / `migrate dev` fails with EPERM while `pnpm dev` is running (the engine DLL is locked). Stop the dev server first.
 - `migrate dev` refuses to run non-interactively when it would warn (e.g. new unique index). Instead: `prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url "$SHADOW_DATABASE_URL" --script > prisma/migrations/<timestamp>_<name>/migration.sql`, then `migrate deploy`. Never pass the test or main DB as the shadow: Prisma wipes it.
-- Mocks for tests and dev: `scripts/mock-indexer.mjs`, `scripts/mock-qbittorrent.mjs` (importable from tests; types in the `.d.mts`).
+- Mocks for tests and dev: `scripts/mock-indexer.mjs`, `scripts/mock-qbittorrent.mjs`, `scripts/mock-metadata.mjs` (importable from tests; types in the `.d.mts`). `.claude/launch.json` has a `hivelive-dev-mocks` entry pointing the app at the metadata mock.
+- Never type real API keys (e.g. the user's TMDB key) into the app; the user enters those. The mock key in `mock-metadata.mjs` is fine for testing.
+- Provider images must go through `cachedImageUrl()` (API image cache), never straight to the browser.
 - Realtime: publish `ServerEvent`s with `publishEvent` (`@hivelive/shared/node`); the API relays them over Socket.IO.
 - New dependencies that run install scripts must be added to `onlyBuiltDependencies` in `pnpm-workspace.yaml`.
 - No telemetry/analytics dependencies, ever (blueprint §12). No bundled indexers or content sources (§18).

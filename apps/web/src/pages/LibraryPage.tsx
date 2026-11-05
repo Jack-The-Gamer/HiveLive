@@ -93,12 +93,19 @@ export function LibraryPage() {
           {items.map((item) => (
             <li key={item.id}>
               <Link to={`/library/${item.id}`} className="group block focus-visible:outline-none">
-                <Poster
-                  title={item.title}
-                  year={item.year}
-                  posterUrl={item.posterUrl}
-                  className="ring-amber-400 transition group-hover:brightness-110 group-focus-visible:ring-2"
-                />
+                <div className="relative">
+                  <Poster
+                    title={item.title}
+                    year={item.year}
+                    posterUrl={item.posterUrl}
+                    className="w-full ring-amber-400 transition group-hover:brightness-110 group-focus-visible:ring-2"
+                  />
+                  {item.matchStatus === "NEEDS_REVIEW" && (
+                    <span className="absolute top-2 left-2 rounded bg-amber-400 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-950">
+                      Check match
+                    </span>
+                  )}
+                </div>
                 <p className="mt-2 truncate text-sm font-medium">{item.title}</p>
                 <div className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
                   {item.year && <span>{item.year}</span>}

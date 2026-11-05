@@ -29,6 +29,9 @@ importers:
       '@hivelive/indexer-adapters':
         specifier: workspace:*
         version: link:../../packages/indexer-adapters
+      '@hivelive/metadata-adapters':
+        specifier: workspace:*
+        version: link:../../packages/metadata-adapters
       '@hivelive/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -115,6 +118,9 @@ importers:
       '@hivelive/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@hivelive/metadata-adapters':
+        specifier: workspace:*
+        version: link:../../packages/metadata-adapters
       '@hivelive/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -159,6 +165,19 @@ importers:
       fast-xml-parser:
         specifier: ^5.3.0
         version: 5.12.0
+    devDependencies:
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
+
+  packages/metadata-adapters:
+    dependencies:
+      '@hivelive/db':
+        specifier: workspace:*
+        version: link:../db
+      '@hivelive/shared':
+        specifier: workspace:*
+        version: link:../shared
     devDependencies:
       vitest:
         specifier: ^3.2.4

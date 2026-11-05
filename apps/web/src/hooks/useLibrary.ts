@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { LibrarySort, MediaType, ServerEvent } from "@hivelive/shared";
+import type { LibrarySort, MediaType, MetadataProvider, ServerEvent } from "@hivelive/shared";
 import { api } from "../lib/api";
 import { connectRealtime } from "../lib/realtime";
 
@@ -41,15 +41,70 @@ export function useRemoveLibraryItem() {
   });
 }
 
-/** Refresh library views when a download finishes organizing. */
+export function useMatchCandidates(id: string, query: { q?: string; year?: number }, enabled: boolean) {
+  return useQuery({
+    queryKey: ["library", "match", id, query.q ?? "", query.year ?? null],
+    queryFn: () => api.library.matchCandidates(id, query),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useApplyMatch(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ provider, externalId }: { provider: MetadataProvider; externalId: string }) =>
+      api.library.applyMatch(id, provider, externalId),
+    onSuccess: (detail) => {
+      qc.setQueryData(["library", "item", id], detail);
+      void qc.invalidateQueries({ queryKey: ["library", "list"] });
+    },
+  });
+}
+
+export function useRefreshMetadata(id: string) {
+  return useMutation({ mutationFn: () => api.library.refreshMetadata(id) });
+}
+
+/** Refresh library views when downloads finish organizing or metadata lookups complete. */
 export function useLibraryRealtime() {
   const qc = useQueryClient();
   useEffect(() => {
     const socket = connectRealtime();
-    const onUpdated = (e: Extract<ServerEvent, { type: "download:updated" }>) => {
-      if (e.download.status === "COMPLETE") void qc.invalidateQueries({ queryKey: ["library"] });
+    const onDownload = (e: Extract<ServerEvent, { type: "download:updated" }>) => {
+      if (e.download.status === "COMPLETE") void qc.invalidateQueries({ queryKey: ["library", "list"] });
     };
-    socket.on("download:updated", onUpdated);
-    return () => void socket.off("download:updated", onUpdated);
+    const onLibrary = (e: Extract<ServerEvent, { type: "library:updated" }>) => {
+      void qc.invalidateQueries({ queryKey: ["library", "list"] });
+      void qc.invalidateQueries({ queryKey: ["library", "item", e.libraryItemId] });
+    };
+    socket.on("download:updated", onDownload);
+    socket.on("library:updated", onLibrary);
+    return () => {
+      socket.off("download:updated", onDownload);
+      socket.off("library:updated", onLibrary);
+    };
   }, [qc]);
+}
+
+// ---- settings ----
+
+export function useMetadataSettings() {
+  return useQuery({ queryKey: ["settings", "metadata"], queryFn: api.metadataSettings.get });
+}
+
+export function useSaveTmdbKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => api.metadataSettings.save(key),
+    onSuccess: (data) => qc.setQueryData(["settings", "metadata"], { tmdb: data.tmdb, anilist: data.anilist }),
+  });
+}
+
+export function useRemoveTmdbKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.metadataSettings.remove,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "metadata"] }),
+  });
 }

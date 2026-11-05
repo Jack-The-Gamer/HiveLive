@@ -1,0 +1,225 @@
+// A fake TMDB + AniList for tests and local development (no API key or internet needed).
+// Data is a small, clearly-labelled mock set; posters are generated solid-colour PNGs.
+//
+//   pnpm mock:metadata
+//   then start the app with TMDB_API_URL, TMDB_IMAGE_URL, ANILIST_API_URL pointing here (see README)
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
+
+export const MOCK_TMDB_KEY = "mock-tmdb-key-0123456789";
+
+const MOVIES = [
+  { id: 10331, title: "Night of the Living Dead", date: "1968-10-04", popularity: 30, genres: ["Horror"], runtime: 96 },
+  { id: 2383, title: "Night of the Living Dead", date: "1990-10-19", popularity: 12, genres: ["Horror"], runtime: 92 },
+  { id: 45745, title: "Sintel", date: "2010-09-27", popularity: 20, genres: ["Animation", "Fantasy"], runtime: 15 },
+  { id: 10378, title: "Big Buck Bunny", date: "2008-05-30", popularity: 25, genres: ["Animation", "Comedy"], runtime: 10 },
+  { id: 653, title: "Nosferatu", original: "Nosferatu, eine Symphonie des Grauens", date: "1922-02-16", popularity: 18, genres: ["Horror"], runtime: 94 },
+];
+const SHOWS = [
+  { id: 31911, name: "Pioneer One", date: "2010-06-16", popularity: 5, genres: ["Drama", "Sci-Fi & Fantasy"], seasons: { 1: 6 } },
+  { id: 2316, name: "The Office", date: "2005-03-24", popularity: 200, genres: ["Comedy"], seasons: { 1: 6 } },
+  { id: 2996, name: "The Office", date: "2001-07-09", popularity: 60, genres: ["Comedy"], seasons: { 1: 6 } },
+];
+const ANIME = [
+  { id: 154587, english: "Frieren: Beyond Journey's End", romaji: "Sousou no Frieren", native: "葬送のフリーレン", year: 2023, score: 91, genres: ["Adventure", "Drama", "Fantasy"] },
+];
+
+// ---- tiny PNG encoder (solid colour) ----
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (buf) => {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+function chunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+export function solidPng(width, height, [r, g, b]) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) row.set([r, g, b], 1 + x * 3);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+const colourFor = (s) => {
+  let h = 0;
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return [60 + (h % 150), 60 + ((h >> 8) % 150), 60 + ((h >> 16) % 150)];
+};
+
+// ---- TMDB-shaped responses ----
+const movieResult = (m) => ({
+  id: m.id,
+  title: m.title,
+  original_title: m.original ?? m.title,
+  release_date: m.date,
+  overview: `(Mock data) ${m.title} is a placeholder overview from HiveLive's mock TMDB.`,
+  poster_path: `/poster-${m.id}.png`,
+  backdrop_path: `/backdrop-${m.id}.png`,
+  popularity: m.popularity,
+});
+const showResult = (s) => ({
+  id: s.id,
+  name: s.name,
+  original_name: s.name,
+  first_air_date: s.date,
+  overview: `(Mock data) ${s.name} is a placeholder overview from HiveLive's mock TMDB.`,
+  poster_path: `/poster-${s.id}.png`,
+  backdrop_path: `/backdrop-${s.id}.png`,
+  popularity: s.popularity,
+});
+const credits = (id) => ({
+  cast: [0, 1, 2].map((i) => ({ name: `Mock Actor ${i + 1}`, character: `Character ${i + 1}`, profile_path: `/profile-${id}-${i}.png`, order: i })),
+});
+const words = (q) => (q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+const matches = (title, q) => words(q).every((w) => title.toLowerCase().includes(w));
+
+function aniMedia(a) {
+  return {
+    id: a.id,
+    title: { english: a.english, romaji: a.romaji, native: a.native },
+    startDate: { year: a.year },
+    description: `(Mock data) Placeholder description from HiveLive's mock AniList.<br><br>`,
+    coverImage: { extraLarge: null, large: null },
+    bannerImage: null,
+    averageScore: a.score,
+    popularity: 1000,
+    genres: a.genres,
+    duration: 24,
+    characters: { edges: [{ node: { name: { full: "Mock Character" } }, voiceActors: [{ name: { full: "Mock Voice Actor" }, image: { large: null } }] }] },
+  };
+}
+
+/** @param {{ port?: number, apiKey?: string }} [options] */
+export async function startMockMetadata(options = {}) {
+  const { port = 0, apiKey = MOCK_TMDB_KEY } = options;
+  let requests = 0;
+
+  const server = createServer(async (req, res) => {
+    requests++;
+    const url = new URL(req.url ?? "/", "http://mock");
+    const json = (status, body) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+
+    // Images: /t/p/<size>/<name>.png
+    const img = url.pathname.match(/^\/t\/p\/(w\d+|original)\/([\w-]+)\.png$/);
+    if (img) {
+      const tall = img[2].startsWith("poster") || img[2].startsWith("profile");
+      const png = solidPng(tall ? 40 : 64, tall ? 60 : 36, colourFor(img[2]));
+      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length });
+      return res.end(png);
+    }
+
+    // AniList GraphQL
+    if (url.pathname === "/graphql" && req.method === "POST") {
+      let body = "";
+      for await (const c of req) body += c;
+      const { query, variables } = JSON.parse(body);
+      if (query.includes("Page(")) {
+        const found = ANIME.filter((a) => [a.english, a.romaji].some((t) => matches(t, variables.search)));
+        return json(200, { data: { Page: { media: found.map(aniMedia) } } });
+      }
+      const a = ANIME.find((x) => x.id === variables.id);
+      return a ? json(200, { data: { Media: aniMedia(a) } }) : json(200, { data: null, errors: [{ message: "Not Found.", status: 404 }] });
+    }
+
+    // TMDB
+    if (!url.pathname.startsWith("/3/")) return json(404, { status_message: "Not found" });
+    const key = url.searchParams.get("api_key") ?? req.headers.authorization?.replace(/^Bearer /, "");
+    if (key !== apiKey) return json(401, { success: false, status_code: 7, status_message: "Invalid API key" });
+
+    const path = url.pathname.slice(2);
+    const q = url.searchParams.get("query");
+    let m;
+    if (path === "/authentication") return json(200, { success: true });
+    if (path === "/search/movie") {
+      const year = url.searchParams.get("primary_release_year");
+      const found = MOVIES.filter((x) => matches(x.title, q) && (!year || x.date.startsWith(year)));
+      return json(200, { results: found.map(movieResult) });
+    }
+    if (path === "/search/tv") {
+      const year = url.searchParams.get("first_air_date_year");
+      const found = SHOWS.filter((x) => matches(x.name, q) && (!year || x.date.startsWith(year)));
+      return json(200, { results: found.map(showResult) });
+    }
+    if ((m = path.match(/^\/movie\/(\d+)$/))) {
+      const movie = MOVIES.find((x) => x.id === Number(m[1]));
+      if (!movie) return json(404, { status_message: "Not found" });
+      return json(200, {
+        ...movieResult(movie),
+        tagline: "(Mock tagline)",
+        genres: movie.genres.map((name) => ({ name })),
+        vote_average: 7.4,
+        vote_count: 100,
+        runtime: movie.runtime,
+        credits: credits(movie.id),
+      });
+    }
+    if ((m = path.match(/^\/tv\/(\d+)$/))) {
+      const show = SHOWS.find((x) => x.id === Number(m[1]));
+      if (!show) return json(404, { status_message: "Not found" });
+      return json(200, {
+        ...showResult(show),
+        genres: show.genres.map((name) => ({ name })),
+        vote_average: 6.8,
+        vote_count: 50,
+        episode_run_time: [42],
+        credits: credits(show.id),
+      });
+    }
+    if ((m = path.match(/^\/tv\/(\d+)\/season\/(\d+)$/))) {
+      const show = SHOWS.find((x) => x.id === Number(m[1]));
+      const count = show?.seasons[Number(m[2])];
+      if (!count) return json(404, { status_message: "Not found" });
+      return json(200, {
+        episodes: Array.from({ length: count }, (_, i) => ({
+          episode_number: i + 1,
+          name: `Mock Episode ${i + 1}`,
+          overview: `(Mock data) What happens in episode ${i + 1}.`,
+          air_date: `2010-0${Math.min(9, i + 1)}-01`,
+          still_path: `/still-${show.id}-${m[2]}-${i + 1}.png`,
+        })),
+      });
+    }
+    return json(404, { status_message: "Not found" });
+  });
+
+  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+  const actual = server.address().port;
+  const base = `http://127.0.0.1:${actual}`;
+  return {
+    tmdbApi: `${base}/3`,
+    tmdbImages: `${base}/t/p`,
+    anilistApi: `${base}/graphql`,
+    host: `127.0.0.1:${actual}`,
+    get requests() {
+      return requests;
+    },
+    close: () => new Promise((resolve) => server.close(() => resolve(undefined))),
+  };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const mock = await startMockMetadata({ port: Number(process.env.MOCK_METADATA_PORT ?? 8095) });
+  console.log(`Mock TMDB at ${mock.tmdbApi} (API key "${MOCK_TMDB_KEY}"), images at ${mock.tmdbImages}, AniList at ${mock.anilistApi}`);
+}

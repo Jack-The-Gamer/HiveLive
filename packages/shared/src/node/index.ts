@@ -1,5 +1,5 @@
 // Node-only helpers. Kept out of the main entry so the browser bundle never pulls in node: modules.
 export { loadWorkspaceEnv } from "./env.js";
 export { EVENTS_CHANNEL, publishEvent } from "./events.js";
-export { findWorkspaceRoot, isInside, mapRemotePath, resolveMediaRoot } from "./paths.js";
+export { findWorkspaceRoot, isInside, mapRemotePath, resolveDataPath, resolveMediaRoot } from "./paths.js";
 export { SecretBox } from "./secret-box.js";

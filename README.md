@@ -11,7 +11,9 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - automatic organizing into the library
   - Library and title pages
   - browser playback with seeking
-- **Next, Phase 2:** posters and metadata (TMDB/AniList), Discover page, subtitles.
+- **Phase 2 in progress:**
+  - Done: metadata (posters, backdrops, descriptions, genres, ratings, cast and episode names from TMDB/AniList), automatic matching with a Fix match picker, and the image cache.
+  - Next: Discover page, then subtitles.
 
 ## Requirements
 
@@ -46,6 +48,7 @@ Open http://localhost:5173. On a fresh database you'll see the first-run screen 
 | `pnpm db:down` | Stop the Docker containers (data is kept in volumes) |
 | `pnpm mock:indexer` | Fake Torznab indexer for trying Search without Jackett (see below) |
 | `pnpm mock:qbittorrent` | Fake qBittorrent for trying Downloads without a real client (see below) |
+| `pnpm mock:metadata` | Fake TMDB + AniList on port 8095 (see below) |
 
 ### Trying it without Jackett or qBittorrent
 
@@ -65,6 +68,23 @@ MOCK_QBIT_SAMPLE="$PWD/data/sample.mp4" pnpm mock:qbittorrent
 ```
 
 Set the download client's **Save to** folder to an absolute path such as `…/HiveLive/data/downloads`. Finished downloads then get organized into `data/media` (`MEDIA_ROOT`) and appear in the Library.
+
+**Metadata without a TMDB account:**
+1. Run `pnpm mock:metadata`.
+2. Start the app with these overrides (the `hivelive-dev-mocks` entry in `.claude/launch.json` sets them for you):
+   - `TMDB_API_URL=http://127.0.0.1:8095/3`
+   - `TMDB_IMAGE_URL=http://127.0.0.1:8095/t/p`
+   - `ANILIST_API_URL=http://127.0.0.1:8095/graphql`
+3. In **Settings → Metadata**, use the mock key `mock-tmdb-key-0123456789`.
+
+The mock only knows a handful of titles, and its data is labelled "(Mock data)".
+
+### Metadata (posters, descriptions, episode names)
+
+- **Anime** comes from AniList and works out of the box (no key).
+- **Movies and TV** come from TMDB. Get a free API key at themoviedb.org (Settings → API) and enter it under **Settings → Metadata**. Either the "API Key" or the "API Read Access Token" works. Saving the key looks up everything already in your library.
+- **Matching:** after a download is organized, the worker looks it up. A confident match (title and year agree) is applied automatically. Anything ambiguous, like "The Office" US vs UK, is marked **Check match** for an admin to resolve with **Fix match** on the title page.
+- **Images:** posters, backdrops and cast photos are fetched by the server and cached in `data/cache/images` (`CACHE_ROOT`). Browsers never contact TMDB or AniList directly.
 
 ### How downloads flow
 
@@ -97,6 +117,7 @@ packages/
   db/        Prisma schema, migrations, and client
   indexer-adapters/  Jackett, Prowlarr and Torznab clients (plugin interface, blueprint §11)
   torrent-clients/   qBittorrent Web API client (Transmission later)
+  metadata-adapters/ TMDB and AniList clients, title matching, and the enrichment logic
   shared/    Types and zod schemas shared by API and web
 docker/      Dev Compose stack (Postgres + Redis)
 docs/        Concept, blueprint, and addenda
@@ -109,6 +130,8 @@ docs/        Concept, blueprint, and addenda
 - Stored credentials use AES-256-GCM (Node's built-in crypto) instead of libsodium secretbox.
 - Prowlarr is searched through its own REST API rather than Torznab, so one entry covers all its indexers.
 - Download progress is polled by the worker (not the API), so finished downloads are noticed even with no browser open.
-- Adding a download is `POST /api/v1/downloads { resultId }`; `POST /library` will create library entries once organizing lands.
+- Adding a download is `POST /api/v1/downloads { resultId }`. Library entries are created by organizing, not by a `POST /library` endpoint.
+- No TVDB, fanart.tv or OMDb yet: TMDB covers episodes well, and the others need paid or extra keys. Ratings are TMDB/AniList scores, not IMDb/Rotten Tomatoes.
+- Title matching is HiveLive's own scorer (title similarity plus year), not a library. TV episode lists and air dates come from TMDB.
 - API and worker run TypeScript directly with `tsx`; production Docker images come in a later phase.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

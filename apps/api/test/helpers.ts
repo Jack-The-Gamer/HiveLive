@@ -24,7 +24,7 @@ export interface TestContext {
 }
 
 export async function createTestContext(
-  options: Pick<AppDeps, "indexerOptions"> & { mediaRoot?: string } = {},
+  options: Pick<AppDeps, "indexerOptions"> & { mediaRoot?: string; env?: Record<string, string> } = {},
 ): Promise<TestContext> {
   loadWorkspaceEnv();
   const redisUrl = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
@@ -37,6 +37,8 @@ export async function createTestContext(
     REDIS_URL: redisUrl.toString(),
     HIVELIVE_MASTER_KEY: TEST_MASTER_KEY,
     MEDIA_ROOT: options.mediaRoot ?? join(tmpdir(), "hivelive-test-media"),
+    CACHE_ROOT: join(tmpdir(), "hivelive-test-cache"),
+    ...options.env,
   });
   const prisma = createPrismaClient(config.databaseUrl);
   const redis = new Redis(config.redisUrl);
@@ -48,7 +50,7 @@ export async function createTestContext(
     redis,
     async reset() {
       await prisma.$executeRawUnsafe(
-        'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile" CASCADE',
+        'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile", "AppSetting" CASCADE',
       );
       await redis.flushdb();
     },

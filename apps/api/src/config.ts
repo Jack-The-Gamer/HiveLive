@@ -1,5 +1,7 @@
+import { join } from "node:path";
 import { z } from "zod";
-import { resolveMediaRoot } from "@hivelive/shared/node";
+import { allowedImageHosts, providerUrls } from "@hivelive/metadata-adapters";
+import { resolveDataPath, resolveMediaRoot } from "@hivelive/shared/node";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -26,6 +28,12 @@ export interface Config {
   masterKey: Buffer;
   /** Organized library folder. Streaming and deletes are confined to it. */
   mediaRoot: string;
+  /** Where cached artwork is kept. */
+  imageCacheDir: string;
+  /** Hosts the image cache may fetch from. */
+  imageHosts: string[];
+  /** Provider endpoints (overridable to point at mocks). */
+  providers: ReturnType<typeof providerUrls>;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -46,5 +54,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionTtlSeconds: Math.round(e.SESSION_TTL_DAYS * 86_400),
     masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
     mediaRoot: resolveMediaRoot(env),
+    imageCacheDir: join(resolveDataPath(env.CACHE_ROOT || "./data/cache"), "images"),
+    imageHosts: allowedImageHosts(env),
+    providers: providerUrls(env),
   };
 }

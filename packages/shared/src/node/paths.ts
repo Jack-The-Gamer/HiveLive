@@ -17,7 +17,11 @@ export function findWorkspaceRoot(startDir: string = process.cwd()): string | nu
  * resolved against the repo root so the API and worker agree regardless of their working directory.
  */
 export function resolveMediaRoot(env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.MEDIA_ROOT || "./data/media";
+  return resolveDataPath(env.MEDIA_ROOT || "./data/media");
+}
+
+/** Absolute paths stay as they are; relative ones are taken from the repo root (or cwd outside it). */
+export function resolveDataPath(configured: string): string {
   if (isAbsolute(configured)) return resolve(configured);
   return resolve(findWorkspaceRoot() ?? process.cwd(), configured);
 }

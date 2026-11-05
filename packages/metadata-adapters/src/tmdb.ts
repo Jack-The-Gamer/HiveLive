@@ -1,0 +1,139 @@
+import { fetchJson, RateLimiter, yearOf } from "./http.js";
+import { MetadataError, type EpisodeDetails, type ProviderCandidate, type ProviderDetails } from "./types.js";
+
+export interface TmdbOptions {
+  /** v3 API key, or v4 "API Read Access Token" (a long JWT). Both work. */
+  apiKey: string;
+  apiUrl?: string;
+  imageUrl?: string;
+}
+
+export const TMDB_API_URL = "https://api.themoviedb.org/3";
+export const TMDB_IMAGE_URL = "https://image.tmdb.org/t/p";
+
+interface TmdbSearchResult {
+  id: number;
+  title?: string;
+  name?: string;
+  original_title?: string;
+  original_name?: string;
+  release_date?: string;
+  first_air_date?: string;
+  overview?: string;
+  poster_path?: string | null;
+  popularity?: number;
+}
+
+interface TmdbCredits {
+  cast?: Array<{ name: string; character?: string; profile_path?: string | null; order?: number }>;
+}
+
+interface TmdbDetails extends TmdbSearchResult {
+  tagline?: string;
+  backdrop_path?: string | null;
+  genres?: Array<{ name: string }>;
+  vote_average?: number;
+  vote_count?: number;
+  runtime?: number;
+  episode_run_time?: number[];
+  credits?: TmdbCredits;
+}
+
+interface TmdbSeason {
+  episodes?: Array<{ episode_number: number; name?: string; overview?: string; air_date?: string; still_path?: string | null }>;
+}
+
+// TMDB allows ~50 requests/second; stay well under it.
+const limiter = new RateLimiter(40);
+
+export class TmdbClient {
+  private readonly apiUrl: string;
+  private readonly imageUrl: string;
+
+  constructor(private readonly options: TmdbOptions) {
+    this.apiUrl = options.apiUrl ?? TMDB_API_URL;
+    this.imageUrl = options.imageUrl ?? TMDB_IMAGE_URL;
+  }
+
+  private image(path: string | null | undefined, size: string): string | null {
+    return path ? `${this.imageUrl}/${size}${path}` : null;
+  }
+
+  private get<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
+    const url = new URL(`${this.apiUrl}${path}`);
+    for (const [k, v] of Object.entries(params)) if (v !== undefined) url.searchParams.set(k, String(v));
+    const headers: Record<string, string> = { Accept: "application/json" };
+    // v4 read-access tokens are JWTs and go in a header; v3 keys go in the query string.
+    if (this.options.apiKey.startsWith("eyJ")) headers.Authorization = `Bearer ${this.options.apiKey}`;
+    else url.searchParams.set("api_key", this.options.apiKey);
+    return limiter.run(() => fetchJson<T>("TMDB", url, { headers }));
+  }
+
+  async test(): Promise<void> {
+    const res = await this.get<{ success?: boolean }>("/authentication");
+    if (!res.success) throw new MetadataError("TMDB didn't accept the key");
+  }
+
+  async search(type: "MOVIE" | "TV", query: string, year?: number | null): Promise<ProviderCandidate[]> {
+    const path = type === "MOVIE" ? "/search/movie" : "/search/tv";
+    const yearParam = type === "MOVIE" ? "primary_release_year" : "first_air_date_year";
+    const run = (withYear: boolean) =>
+      this.get<{ results?: TmdbSearchResult[] }>(path, {
+        query,
+        include_adult: "false",
+        ...(withYear && year ? { [yearParam]: year } : {}),
+      });
+    let { results = [] } = await run(true);
+    // Release years in torrent names are sometimes off by one; retry without the year.
+    if (results.length === 0 && year) ({ results = [] } = await run(false));
+
+    return results.slice(0, 10).map((r) => ({
+      provider: "tmdb",
+      externalId: String(r.id),
+      type,
+      title: r.title ?? r.name ?? "Untitled",
+      originalTitle: r.original_title ?? r.original_name ?? null,
+      altTitles: [r.original_title ?? r.original_name ?? ""].filter(Boolean),
+      year: yearOf(r.release_date ?? r.first_air_date),
+      overview: r.overview || null,
+      posterUrl: this.image(r.poster_path, "w342"),
+      popularity: r.popularity ?? 0,
+    }));
+  }
+
+  async details(type: "MOVIE" | "TV", id: string): Promise<ProviderDetails> {
+    const d = await this.get<TmdbDetails>(`/${type === "MOVIE" ? "movie" : "tv"}/${encodeURIComponent(id)}`, {
+      append_to_response: "credits",
+    });
+    const cast = [...(d.credits?.cast ?? [])]
+      .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+      .slice(0, 12)
+      .map((c) => ({ name: c.name, character: c.character || null, photoUrl: this.image(c.profile_path, "w185") }));
+    return {
+      provider: "tmdb",
+      externalId: String(d.id),
+      title: d.title ?? d.name ?? "Untitled",
+      originalTitle: d.original_title ?? d.original_name ?? null,
+      year: yearOf(d.release_date ?? d.first_air_date),
+      overview: d.overview || null,
+      tagline: d.tagline || null,
+      posterUrl: this.image(d.poster_path, "w500"),
+      backdropUrl: this.image(d.backdrop_path, "w1280"),
+      genres: (d.genres ?? []).map((g) => g.name),
+      rating: d.vote_count ? Math.round((d.vote_average ?? 0) * 10) / 10 : null,
+      runtimeMins: d.runtime ?? d.episode_run_time?.[0] ?? null,
+      cast,
+    };
+  }
+
+  async season(tvId: string, seasonNumber: number): Promise<EpisodeDetails[]> {
+    const s = await this.get<TmdbSeason>(`/tv/${encodeURIComponent(tvId)}/season/${seasonNumber}`);
+    return (s.episodes ?? []).map((e) => ({
+      episodeNumber: e.episode_number,
+      title: e.name || null,
+      overview: e.overview || null,
+      airDate: e.air_date ? new Date(e.air_date) : null,
+      stillUrl: this.image(e.still_path, "w300"),
+    }));
+  }
+}

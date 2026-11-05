@@ -21,6 +21,22 @@ enum MediaType {
   ANIME
 }
 
+enum MatchStatus {
+  /// Not looked up yet, or lookup couldn't run (e.g. no TMDB key).
+  UNMATCHED
+  MATCHED
+  /// Lookup ran but wasn't confident; an admin should pick the right title.
+  NEEDS_REVIEW
+}
+
+/// Server-wide settings as key/value. Secrets go in valueEnc (encrypted with HIVELIVE_MASTER_KEY).
+model AppSetting {
+  key       String   @id
+  value     Json?
+  valueEnc  String?
+  updatedAt DateTime @updatedAt
+}
+
 enum DownloadStatus {
   QUEUED
   DOWNLOADING
@@ -91,6 +107,17 @@ model LibraryItem {
   rtRating      Int?
   genres        String[]
   runtimeMins   Int?
+  tagline       String?
+  /// Provider score on a 0–10 scale (TMDB vote average, AniList score / 10).
+  rating        Float?
+  /// Top-billed cast: [{ name, character, photoUrl }].
+  cast          Json?
+  /// "tmdb" | "anilist" once matched.
+  metadataProvider  String?
+  matchStatus       MatchStatus @default(UNMATCHED)
+  /// Why the last lookup didn't match (e.g. no TMDB key yet), for display.
+  metadataNote      String?
+  metadataUpdatedAt DateTime?
   addedAt       DateTime        @default(now())
   seasons       Season[]
   files         MediaFile[]
