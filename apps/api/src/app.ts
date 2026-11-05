@@ -34,6 +34,8 @@ import { TrackingService } from "./services/tracking-service.js";
 import { watchRoutes } from "./routes/watch.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { NotificationService } from "./services/notification-service.js";
+import { PluginManager, prismaPluginStore } from "@hivelive/plugins";
+import { notificationPluginRoutes, pluginSettingsRoutes } from "./routes/settings-plugins.js";
 import { PreviewEngine } from "@hivelive/torrent-clients/preview";
 import { join } from "node:path";
 import { LibraryService } from "./services/library-service.js";
@@ -66,6 +68,7 @@ export interface RouteDeps extends AppDeps {
   previews: PreviewService;
   tracking: TrackingService;
   notifications: NotificationService;
+  plugins: PluginManager;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -94,12 +97,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   const sessions = new SessionStore(deps.redis, deps.config.sessionTtlSeconds);
+  const plugins = new PluginManager({
+    dir: deps.config.pluginsDir,
+    store: prismaPluginStore(deps.prisma),
+    allowLocalhost: deps.config.allowLocalhostWebhooks,
+    log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+  });
+  app.addHook("onClose", () => plugins.close());
   const secrets = new SecretBox(deps.config.masterKey);
   const indexers = new IndexerService({
     prisma: deps.prisma,
     redis: deps.redis,
     secrets,
     log: app.log,
+    plugins,
     ...deps.indexerOptions,
   });
   const organizeQueue = new Queue(QUEUES.organizeLibrary, { connection: deps.redis });
@@ -149,6 +160,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     checkQueue,
     allowLocalhostWebhooks: deps.config.allowLocalhostWebhooks,
     publicUrl: deps.config.publicUrl,
+    plugins,
   });
   const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback, tracking });
   const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection: deps.redis });
@@ -177,6 +189,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     previews,
     tracking,
     notifications,
+    plugins,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -198,6 +211,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(discoverRoutes, { ...routeDeps, prefix: `${API_PREFIX}/discover` });
   await app.register(watchRoutes, { ...routeDeps, prefix: `${API_PREFIX}/watch` });
   await app.register(notificationRoutes, { ...routeDeps, prefix: `${API_PREFIX}/notifications` });
+  await app.register(notificationPluginRoutes, { ...routeDeps, prefix: `${API_PREFIX}/notifications/plugins` });
+  await app.register(pluginSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/plugins` });
 
   await attachRealtime(app, { redis: deps.redis, sessions });
 

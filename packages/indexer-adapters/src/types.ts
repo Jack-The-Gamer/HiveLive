@@ -1,4 +1,4 @@
-import type { IndexerType, SearchType } from "@hivelive/shared";
+import type { IndexerKind, SearchType } from "@hivelive/shared";
 
 export interface IndexerConnection {
   baseUrl: string;
@@ -33,7 +33,7 @@ export interface RawResult {
  * third-party plugins implement the same shape.
  */
 export interface IndexerAdapter {
-  type: IndexerType;
+  type: IndexerKind;
   search(query: AdapterQuery, conn: IndexerConnection): Promise<RawResult[]>;
   /** Resolves if the indexer is reachable and the key works; throws IndexerError otherwise. */
   testConnection(conn: IndexerConnection, signal?: AbortSignal): Promise<void>;

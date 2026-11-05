@@ -5,13 +5,23 @@ import {
   indexerInputSchema,
   issuesToFields,
   type IndexerInput,
+  type IndexerKind,
   type IndexerType,
 } from "@hivelive/shared";
+import { usePlugins } from "../../hooks/usePlugins";
 import { Button, FormAlert, SelectField, TextField } from "../ui";
 import { useCreateIndexer } from "../../hooks/useIndexers";
 import { api, ApiError } from "../../lib/api";
 
-const HELP: Record<IndexerType, { url: string; urlHint: string; keyHint: string }> = {
+type Help = { url: string; urlHint: string; keyHint: string };
+
+const PLUGIN_HELP: Help = {
+  url: "https://…",
+  urlHint: "The address the plugin should use. See the plugin's instructions.",
+  keyHint: "If the plugin's source needs one.",
+};
+
+const HELP: Record<IndexerType, Help> = {
   jackett: {
     url: "http://localhost:9117",
     urlHint: "Your Jackett address. HiveLive searches all trackers configured in Jackett.",
@@ -32,20 +42,26 @@ const HELP: Record<IndexerType, { url: string; urlHint: string; keyHint: string 
 type TestState = { status: "idle" } | { status: "ok"; latencyMs: number } | { status: "failed"; message: string };
 
 export function AddIndexerForm({ onDone }: { onDone: () => void }) {
-  const [type, setType] = useState<IndexerType>("jackett");
+  const [type, setType] = useState<IndexerKind>("jackett");
+  // Enabled indexer plugins appear as extra types.
+  const { data: pluginData } = usePlugins();
+  const indexerPlugins = (pluginData?.plugins ?? []).filter((p) => p.kind === "indexer" && p.status === "ready");
+  const plugin = indexerPlugins.find((p) => `plugin:${p.id}` === type) ?? null;
+  const label = plugin ? plugin.name : INDEXER_TYPE_LABELS[type as IndexerType];
+  const needsKey = plugin ? plugin.needsApiKey : true;
   const [fields, setFields] = useState<Record<string, string>>({});
   const [test, setTest] = useState<TestState>({ status: "idle" });
   const [testing, setTesting] = useState(false);
   const create = useCreateIndexer();
-  const help = HELP[type];
+  const help = plugin ? PLUGIN_HELP : HELP[type as IndexerType];
 
   function read(form: HTMLFormElement): IndexerInput | null {
     const data = new FormData(form);
     const parsed = indexerInputSchema.safeParse({
       type,
-      name: data.get("name") || INDEXER_TYPE_LABELS[type],
+      name: data.get("name") || label,
       baseUrl: data.get("baseUrl"),
-      apiKey: data.get("apiKey"),
+      apiKey: data.get("apiKey") ?? "",
     });
     if (!parsed.success) {
       setFields(issuesToFields(parsed.error.issues));
@@ -89,7 +105,7 @@ export function AddIndexerForm({ onDone }: { onDone: () => void }) {
           label="Type"
           value={type}
           onChange={(e) => {
-            setType(e.target.value as IndexerType);
+            setType(e.target.value as IndexerKind);
             setTest({ status: "idle" });
           }}
         >
@@ -98,8 +114,17 @@ export function AddIndexerForm({ onDone }: { onDone: () => void }) {
               {INDEXER_TYPE_LABELS[t]}
             </option>
           ))}
+          {indexerPlugins.length > 0 && (
+            <optgroup label="Plugins">
+              {indexerPlugins.map((p) => (
+                <option key={p.id} value={`plugin:${p.id}`}>
+                  {p.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </SelectField>
-        <TextField label="Name" name="name" placeholder={INDEXER_TYPE_LABELS[type]} error={fields.name} />
+        <TextField label="Name" name="name" placeholder={label} error={fields.name} />
       </div>
       <TextField
         label="URL"
@@ -110,15 +135,17 @@ export function AddIndexerForm({ onDone }: { onDone: () => void }) {
         error={fields.baseUrl}
         onChange={() => setTest({ status: "idle" })}
       />
-      <TextField
-        label="API key"
-        name="apiKey"
-        type="password"
-        autoComplete="off"
-        hint={`${help.keyHint} Stored encrypted and never shown again.`}
-        error={fields.apiKey}
-        onChange={() => setTest({ status: "idle" })}
-      />
+      {needsKey && (
+        <TextField
+          label={plugin ? "API key (if needed)" : "API key"}
+          name="apiKey"
+          type="password"
+          autoComplete="off"
+          hint={`${help.keyHint} Stored encrypted and never shown again.`}
+          error={fields.apiKey}
+          onChange={() => setTest({ status: "idle" })}
+        />
+      )}
 
       {test.status === "ok" && (
         <p role="status" className="text-sm text-emerald-300">

@@ -24,6 +24,8 @@ import {
   type PlaybackInfo,
   type ContinueWatchingEntry,
   type FollowedShowView,
+  type NotificationPluginView,
+  type PluginView,
   type NotificationSettingsView,
   type NotificationsResponse,
   type WebhookInput,
@@ -144,6 +146,14 @@ export const api = {
     testWebhook: (input: WebhookInput) => request<{ ok: true }>("POST", "/notifications/settings/test", input),
     removeWebhook: () => request<void>("DELETE", "/notifications/settings"),
     checkNow: () => request<{ queued: true }>("POST", "/notifications/check"),
+    /** Enabled notification plugins, for picking one as your channel. */
+    plugins: () => request<NotificationPluginView[]>("GET", "/notifications/plugins"),
+  },
+
+  /** Admin: plugins in PLUGINS_DIR (blueprint §11). */
+  plugins: {
+    list: () => request<{ dir: string; plugins: PluginView[] }>("GET", "/settings/plugins"),
+    setEnabled: (id: string, enabled: boolean) => request<PluginView>("PUT", `/settings/plugins/${id}`, { enabled }),
   },
 
   metadataSettings: {

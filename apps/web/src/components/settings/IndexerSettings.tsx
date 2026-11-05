@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { INDEXER_TYPE_LABELS, type IndexerView } from "@hivelive/shared";
+import { INDEXER_TYPE_LABELS, isPluginType, pluginIdOf, type IndexerType, type IndexerView } from "@hivelive/shared";
 import { Button, FormAlert, Switch } from "../ui";
 import { useDeleteIndexer, useIndexers, useTestSavedIndexer, useUpdateIndexer } from "../../hooks/useIndexers";
 import { AddIndexerForm } from "./AddIndexerForm";
@@ -28,7 +28,10 @@ function IndexerRow({ indexer }: { indexer: IndexerView }) {
         <HealthDot indexer={indexer} />
         <div className="min-w-0">
           <p className="font-medium">
-            {indexer.name} <span className="text-sm font-normal text-zinc-500">· {INDEXER_TYPE_LABELS[indexer.type]}</span>
+            {indexer.name}{" "}
+            <span className="text-sm font-normal text-zinc-500">
+              · {isPluginType(indexer.type) ? `Plugin: ${pluginIdOf(indexer.type)}` : INDEXER_TYPE_LABELS[indexer.type as IndexerType]}
+            </span>
           </p>
           <p className="truncate text-sm text-zinc-500">{indexer.baseUrl}</p>
           {test.isSuccess && <p className="mt-1 text-sm text-emerald-300">Connected ({test.data.latencyMs} ms).</p>}

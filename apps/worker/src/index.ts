@@ -15,6 +15,7 @@ import { createDownloadSync } from "./download-sync.js";
 import { enrichProcessor } from "./processors/enrich-metadata.js";
 import { createOrganizer, type OrganizeJobData } from "./processors/organize-library.js";
 import { createNotifier } from "./processors/notify.js";
+import { PluginManager, prismaPluginStore } from "@hivelive/plugins";
 import { createProber } from "./processors/probe-media.js";
 import { processSystemJob } from "./processors/system.js";
 
@@ -35,6 +36,12 @@ const urls = providerUrls();
 const getTmdb = tmdbFromSettings(prisma, secrets);
 const anilist = new AniListClient(urls.anilistApi, urls.anilistMinIntervalMs);
 const enricher = createEnricher({ prisma, getTmdb, anilist });
+const plugins = new PluginManager({
+  dir: resolveDataPath(process.env.PLUGINS_DIR || "./data/plugins"),
+  store: prismaPluginStore(prisma),
+  allowLocalhost: process.env.WEBHOOK_ALLOW_LOCALHOST === "true",
+  log: { info: (m) => console.log(m), warn: (m) => console.warn(m) },
+});
 const notifier = createNotifier({
   prisma,
   redis,
@@ -42,6 +49,7 @@ const notifier = createNotifier({
   sync: createEpisodeSync({ prisma, getTmdb, anilist }),
   publicUrl: process.env.HIVELIVE_PUBLIC_URL || undefined,
   allowLocalhostWebhooks: process.env.WEBHOOK_ALLOW_LOCALHOST === "true",
+  plugins,
 });
 /** How often followed shows are checked for new episodes. */
 const checkHours = Math.max(1, Number(process.env.NEW_EPISODE_CHECK_HOURS) || 6);
@@ -110,6 +118,7 @@ async function shutdown(signal: string) {
   console.log(`${signal} received, finishing active jobs...`);
   downloadSync.stop();
   await Promise.all(workers.map((w) => w.close()));
+  await plugins.close();
   await Promise.all([organizeQueue.close(), enrichQueue.close(), probeQueue.close(), checkQueue.close()]);
   await Promise.allSettled([connection.quit(), redis.quit(), prisma.$disconnect()]);
   process.exit(0);

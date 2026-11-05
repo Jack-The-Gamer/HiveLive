@@ -1,0 +1,11 @@
+{
+  "id": "torznab-search",
+  "name": "Torznab search (example)",
+  "kind": "indexer",
+  "version": "1.0.0",
+  "description": "Example indexer plugin: searches one Torznab endpoint. A starting point for writing your own.",
+  "author": "HiveLive",
+  "entry": "index.js",
+  "allowedHosts": [],
+  "needsApiKey": true
+}

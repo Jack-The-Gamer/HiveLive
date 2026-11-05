@@ -24,8 +24,8 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - following shows, with new-episode notifications in the app and by webhook
   - recommendations on Discover ("Because you watched…", genre rows)
 - **Phase 5, in progress:**
-  - done: Transmission as a second download client
-  - next: the plugin system, hardware-accelerated conversion, NAS docs
+  - done: Transmission as a second download client; plugins for indexers and notification channels
+  - next: hardware-accelerated conversion, NAS docs
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -257,6 +257,19 @@ Everything here is per user: each person in the household has their own progress
   - Set `HIVELIVE_PUBLIC_URL` (e.g. `https://hivelive.example.com`) to include links in webhook messages.
 - **Trying it with the mocks:** in `pnpm mock:metadata`, Pioneer One's season 2 is "airing" (an episode a week ago, one today, one next week) and "Mock Anime Three" is releasing.
 
+### Plugins
+
+Plugins add indexers and notification channels HiveLive doesn't have built in (blueprint §11). [`examples/plugins/`](examples/plugins/) has two working ones (a Torznab indexer and a Gotify notifier) and explains how to write your own.
+
+- **Installing:** copy the plugin's folder into the plugins folder (`PLUGINS_DIR`: `data/plugins` from source, `/data/plugins` in Docker). Then open **Settings → Plugins**, click **Refresh** and switch it on. Plugins start switched off, and only admins can turn them on.
+- **Using them:**
+  - indexer plugins appear as a type in **Add an indexer**
+  - notification plugins appear under **Send to** in **Settings → Notifications**, where each user fills in their own settings (secrets are stored encrypted)
+- **Isolation:** each plugin runs in its own worker thread, in a JavaScript context with no access to files, `process` or `require`, and with `eval` turned off. It can only fetch from the hosts its manifest lists, plus the addresses typed into its settings (an indexer's URL, a notification plugin's URL fields, which get the same checks as webhooks).
+- **Automatic switch-off:** HiveLive switches a plugin off when it hangs (15 s), crashes, runs out of memory (64 MB), fails to load, reaches for an undeclared host, or returns results in the wrong shape. **Settings → Plugins** shows the reason.
+- **Caveat:** the isolation is meant to stop careless plugins, not to guarantee safety against one written to do harm. Only install plugins you trust.
+- **Not yet:** metadata plugins (they're recognized but can't be switched on), and installing from the browser.
+
 ### Discover
 
 - **Layout:** a hero carousel of trending titles, then Continue watching, your personal rows, Recently added (from your library), Trending movies, Trending TV and Trending anime.
@@ -303,9 +316,11 @@ packages/
   torrent-clients/   qBittorrent and Transmission clients, and the WebTorrent engine for streaming while downloading
   metadata-adapters/ TMDB and AniList clients, title matching, and the enrichment logic
   media/     FFmpeg: probing, HLS conversion, subtitle extraction
+  plugins/   Plugin manager and sandbox (worker threads, checked fetch)
   shared/    Types and zod schemas shared by API and web
 docker/      Dev Compose stack (Postgres + Redis)
 docs/        Concept, blueprint, and addenda
+examples/plugins/  Example plugins and how to write one
 ```
 
 ## Differences from the blueprint so far
@@ -324,6 +339,7 @@ docs/        Concept, blueprint, and addenda
 - The WebTorrent engine runs inside the API process (blueprint: in the worker), so its streams can be served without a hop between processes. The player polls the stream's status every 2 seconds instead of subscribing over Socket.IO.
 - "Add to library" downloads the torrent again with qBittorrent rather than reusing the streamed pieces, since qBittorrent may run on another machine or in another container. Streaming carries on while it downloads.
 - "Because you watched X" shows one row per title (up to three) rather than one interleaved row, and there's no Settings page for starring genres yet: genre rows come from favorites and watch history (blueprint §10, "new releases followed").
+- Plugins: the built-in adapters (Jackett, Prowlarr, TMDB...) implement the same interfaces but run in-process, not in the sandbox. A plugin that throws an error stays on (the error is shown like any adapter error); hanging, crashing or misbehaving switches it off (blueprint: any throw disables it). Plugins are installed by copying folders; there's no upload or delete in the UI.
 - Webhooks are set per user (Settings → Notifications) rather than per followed show (blueprint: a webhook URL on each `NotificationRule`). New episodes come from re-reading followed shows' episode lists on TMDB/AniList, not from TVDB/TMDB calendars.
 - Watch progress is saved per media file (`PUT /api/v1/watch/files/:fileId/progress`), since that's what the player knows; the server works out whether it's a movie or an episode. Favorites are `PUT`/`DELETE /api/v1/watch/favorites/:id` (blueprint: `POST`/`DELETE /favorites/:id`).
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.

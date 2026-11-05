@@ -1,0 +1,15 @@
+{
+  "id": "gotify",
+  "name": "Gotify",
+  "kind": "notification",
+  "version": "1.0.0",
+  "description": "Sends notifications to a Gotify server (gotify.net).",
+  "author": "HiveLive",
+  "entry": "index.js",
+  "allowedHosts": [],
+  "configFields": [
+    { "key": "server", "label": "Gotify server", "type": "url", "hint": "e.g. https://gotify.example.com" },
+    { "key": "token", "label": "Application token", "type": "secret", "hint": "In Gotify: Apps → Create application." },
+    { "key": "priority", "label": "Priority (0–10)", "type": "text", "required": false }
+  ]
+}

@@ -2,8 +2,9 @@ import type { Job } from "bullmq";
 import type { Redis } from "ioredis";
 import { notificationViewInclude, Prisma, toNotificationView, type PrismaClient } from "@hivelive/db";
 import type { EpisodeSync } from "@hivelive/metadata-adapters";
-import type { CheckEpisodesJobData, NotificationKind, NotificationView, WebhookType } from "@hivelive/shared";
-import { publishEvent, sendWebhook, type SecretBox } from "@hivelive/shared/node";
+import type { CheckEpisodesJobData, NotificationKind, NotificationView } from "@hivelive/shared";
+import { publishEvent, type SecretBox } from "@hivelive/shared/node";
+import { deliverNotification, type PluginManager } from "@hivelive/plugins";
 
 export interface NotifierDeps {
   prisma: PrismaClient;
@@ -13,6 +14,8 @@ export interface NotifierDeps {
   /** e.g. https://hivelive.example.com, for links in webhook messages. */
   publicUrl?: string;
   allowLocalhostWebhooks?: boolean;
+  /** For users whose channel is a notification plugin. */
+  plugins?: PluginManager;
   log?: Pick<Console, "info" | "warn">;
 }
 
@@ -43,8 +46,9 @@ export function createNotifier(deps: NotifierDeps) {
     const settings = await prisma.notificationSettings.findUnique({ where: { userId } });
     if (!settings) return;
     try {
-      await sendWebhook(
-        settings.webhookType as WebhookType,
+      await deliverNotification(
+        deps.plugins ?? null,
+        settings.webhookType,
         deps.secrets.decrypt(settings.webhookUrlEnc),
         { title: view.title, body: view.body, url: link(view) },
         { allowLocalhost: deps.allowLocalhostWebhooks },

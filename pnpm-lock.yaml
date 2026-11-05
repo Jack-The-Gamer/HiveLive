@@ -38,6 +38,9 @@ importers:
       '@hivelive/metadata-adapters':
         specifier: workspace:*
         version: link:../../packages/metadata-adapters
+      '@hivelive/plugins':
+        specifier: workspace:*
+        version: link:../../packages/plugins
       '@hivelive/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -136,6 +139,9 @@ importers:
       '@hivelive/metadata-adapters':
         specifier: workspace:*
         version: link:../../packages/metadata-adapters
+      '@hivelive/plugins':
+        specifier: workspace:*
+        version: link:../../packages/plugins
       '@hivelive/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -196,6 +202,19 @@ importers:
         version: 3.2.7(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
 
   packages/metadata-adapters:
+    dependencies:
+      '@hivelive/db':
+        specifier: workspace:*
+        version: link:../db
+      '@hivelive/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
+
+  packages/plugins:
     dependencies:
       '@hivelive/db':
         specifier: workspace:*

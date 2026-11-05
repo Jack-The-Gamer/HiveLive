@@ -2,7 +2,9 @@ import type { Queue } from "bullmq";
 import { notificationViewInclude, toNotificationView, type PrismaClient } from "@hivelive/db";
 import { cachedImageUrl, type FollowedShowView } from "@hivelive/shared";
 import type { CheckEpisodesJobData, NotificationSettingsView, NotificationsResponse, WebhookInput, WebhookType } from "@hivelive/shared";
-import { sendWebhook, WebhookError, type SecretBox } from "@hivelive/shared/node";
+import { WebhookError, type SecretBox } from "@hivelive/shared/node";
+import { deliverNotification, type PluginManager } from "@hivelive/plugins";
+import { isPluginType, pluginIdOf } from "@hivelive/shared";
 import { HttpError } from "../lib/errors.js";
 
 const LIST_LIMIT = 50;
@@ -21,6 +23,7 @@ export class NotificationService {
       checkQueue: Pick<Queue<CheckEpisodesJobData>, "add">;
       allowLocalhostWebhooks: boolean;
       publicUrl: string | null;
+      plugins: PluginManager | null;
     },
   ) {}
 
@@ -91,6 +94,12 @@ export class NotificationService {
     const row = await this.deps.prisma.notificationSettings.findUnique({ where: { userId } });
     if (!row) return { webhook: null };
     let host = "";
+    if (isPluginType(row.webhookType)) {
+      // For a plugin, show its name; its settings may hold secrets.
+      const manifest = await this.deps.plugins?.manifest(pluginIdOf(row.webhookType));
+      host = manifest?.name ?? "(plugin removed)";
+      return { webhook: { type: row.webhookType as `plugin:${string}`, host } };
+    }
     try {
       host = new URL(this.deps.secrets.decrypt(row.webhookUrlEnc)).host;
     } catch {
@@ -99,9 +108,16 @@ export class NotificationService {
     return { webhook: { type: row.webhookType as WebhookType, host } };
   }
 
+  /** The URL for built-in webhooks; the settings as JSON for plugins. */
+  private payload(input: WebhookInput): string {
+    return "url" in input ? input.url : JSON.stringify(input.config);
+  }
+
   private async send(input: WebhookInput, message: { title: string; body: string | null }) {
     try {
-      await sendWebhook(input.type, input.url, { ...message, url: this.deps.publicUrl }, { allowLocalhost: this.deps.allowLocalhostWebhooks });
+      await deliverNotification(this.deps.plugins, input.type, this.payload(input), { ...message, url: this.deps.publicUrl }, {
+        allowLocalhost: this.deps.allowLocalhostWebhooks,
+      });
     } catch (err) {
       if (err instanceof WebhookError) throw new HttpError(422, "WEBHOOK_FAILED", err.message);
       throw err;
@@ -111,7 +127,7 @@ export class NotificationService {
   /** Saves after a successful test message, so a typo doesn't silently swallow notifications. */
   async saveWebhook(userId: string, input: WebhookInput): Promise<NotificationSettingsView> {
     await this.send(input, { title: "HiveLive is connected", body: "New episodes of shows you follow will show up here." });
-    const data = { webhookType: input.type, webhookUrlEnc: this.deps.secrets.encrypt(input.url) };
+    const data = { webhookType: input.type, webhookUrlEnc: this.deps.secrets.encrypt(this.payload(input)) };
     await this.deps.prisma.notificationSettings.upsert({ where: { userId }, create: { userId, ...data }, update: data });
     return this.settings(userId);
   }

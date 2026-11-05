@@ -17,7 +17,8 @@
     "@hivelive/torrent-clients": "workspace:*",
     "bullmq": "^5.61.0",
     "ioredis": "^5.8.1",
-    "tsx": "^4.20.6"
+    "tsx": "^4.20.6",
+    "@hivelive/plugins": "workspace:*"
   },
   "devDependencies": {
     "vitest": "^3.2.4"

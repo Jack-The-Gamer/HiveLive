@@ -22,6 +22,7 @@ export const indexerSettingsRoutes: FastifyPluginAsync<RouteDeps> = async (app, 
 
   app.post("/", async (req, reply) => {
     const { apiKey, ...input } = indexerInputSchema.parse(req.body);
+    await indexers.checkType(input.type);
     const config = await prisma.indexerConfig.create({ data: { ...input, apiKeyEnc: secrets.encrypt(apiKey) } });
     await indexers.invalidateCache();
     return reply.code(201).send(indexers.toView(config));
@@ -30,6 +31,7 @@ export const indexerSettingsRoutes: FastifyPluginAsync<RouteDeps> = async (app, 
   app.patch<IdParams>("/:id", async (req) => {
     await findOr404(req.params.id);
     const { apiKey, ...changes } = indexerUpdateSchema.parse(req.body);
+    if (changes.type) await indexers.checkType(changes.type);
     const config = await prisma.indexerConfig.update({
       where: { id: req.params.id },
       data: { ...changes, ...(apiKey ? { apiKeyEnc: secrets.encrypt(apiKey) } : {}) },
@@ -50,6 +52,7 @@ export const indexerSettingsRoutes: FastifyPluginAsync<RouteDeps> = async (app, 
   /** Test connection details before saving them. */
   app.post("/test", async (req) => {
     const input = indexerInputSchema.parse(req.body);
+    await indexers.checkType(input.type);
     return indexers.testConnection(input.type, { baseUrl: input.baseUrl, apiKey: input.apiKey });
   });
 

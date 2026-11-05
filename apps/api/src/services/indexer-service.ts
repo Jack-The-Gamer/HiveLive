@@ -9,11 +9,16 @@ import {
   type IndexerConnection,
   type RawResult,
 } from "@hivelive/indexer-adapters";
+import type { PluginManager } from "@hivelive/plugins";
+import { PluginIndexerAdapter } from "./plugin-indexer.js";
 import {
   parseQuality,
   type IndexerHealth,
   type IndexerSearchStatus,
   type IndexerTestResult,
+  isPluginType,
+  pluginIdOf,
+  type IndexerKind,
   type IndexerType,
   type IndexerView,
   type SearchParams,
@@ -94,6 +99,8 @@ export interface IndexerServiceDeps {
   log: FastifyBaseLogger;
   adapters?: Record<IndexerType, IndexerAdapter>;
   timeoutMs?: number;
+  /** For "plugin:<id>" indexers (blueprint §11). */
+  plugins?: PluginManager;
 }
 
 /** Fans searches out to every enabled indexer in parallel, then merges, dedupes, caches and filters (blueprint §5.2). */
@@ -154,7 +161,7 @@ export class IndexerService {
     return {
       id: c.id,
       name: c.name,
-      type: c.type as IndexerType,
+      type: c.type as IndexerKind,
       baseUrl: c.baseUrl,
       enabled: c.enabled,
       priority: c.priority,
@@ -163,9 +170,20 @@ export class IndexerService {
     };
   }
 
+  /** A plugin indexer type must name an enabled indexer plugin. Throws HttpError 422 otherwise. */
+  async checkType(type: string): Promise<void> {
+    if (!isPluginType(type)) return;
+    const manifest = this.deps.plugins ? await this.deps.plugins.manifest(pluginIdOf(type)) : null;
+    const enabled = manifest ? (await this.deps.plugins!.enabledOfKind("indexer")).some((m) => m.id === manifest.id) : false;
+    if (!manifest || manifest.kind !== "indexer" || !enabled) {
+      throw new HttpError(422, "UNKNOWN_PLUGIN", "That indexer plugin isn't installed and enabled (Settings → Plugins).");
+    }
+  }
+
   // ---- connections ----
 
   private adapterFor(type: string): IndexerAdapter {
+    if (isPluginType(type) && this.deps.plugins) return new PluginIndexerAdapter(this.deps.plugins, pluginIdOf(type));
     const adapter = this.adapters[type as IndexerType];
     if (!adapter) throw new IndexerError(`Unknown indexer type "${type}"`);
     return adapter;

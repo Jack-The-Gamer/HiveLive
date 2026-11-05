@@ -52,6 +52,8 @@ export interface Config {
   preview: { maxSessions: number; port: number; discovery: "public" | "magnet-peers" };
   publicUrl: string | null;
   allowLocalhostWebhooks: boolean;
+  /** Plugins folder (blueprint §11): one subfolder per plugin. */
+  pluginsDir: string;
   /** Hosts the image cache may fetch from. */
   imageHosts: string[];
   /** Provider endpoints (overridable to point at mocks). */
@@ -78,6 +80,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
     mediaRoot: resolveMediaRoot(env),
     cacheRoot: resolveDataPath(env.CACHE_ROOT || "./data/cache"),
+    pluginsDir: resolveDataPath(env.PLUGINS_DIR || "./data/plugins"),
     imageCacheDir: join(resolveDataPath(env.CACHE_ROOT || "./data/cache"), "images"),
     maxTranscodes: e.MAX_TRANSCODES,
     preview: { maxSessions: e.MAX_PREVIEWS, port: e.PREVIEW_TORRENT_PORT, discovery: e.PREVIEW_DISCOVERY },

@@ -8,6 +8,7 @@ export * from "./library.js";
 export * from "./metadata.js";
 export * from "./notifications.js";
 export * from "./playback.js";
+export * from "./plugins.js";
 export * from "./preview.js";
 export * from "./release.js";
 export * from "./queues.js";

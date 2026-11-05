@@ -319,13 +319,18 @@ model NotificationSettings {
   updatedAt     DateTime @updatedAt
 }
 
+/// An installed plugin (a folder in PLUGINS_DIR), keyed by its manifest id. Off until an admin enables it.
 model Plugin {
-  id          String   @id @default(cuid())
+  id          String    @id
   name        String
   /// "indexer" | "metadata" | "notification"
   kind        String
   version     String
-  enabled     Boolean  @default(false)
+  enabled     Boolean   @default(false)
   manifest    Json
-  installedAt DateTime @default(now())
+  /// Why it was switched off automatically (hung, crashed, reached an undeclared host...).
+  lastError   String?
+  errorAt     DateTime?
+  installedAt DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }

@@ -50,7 +50,7 @@ export const WEBHOOK_TYPE_LABELS: Record<WebhookType, string> = {
   json: "Other (JSON POST)",
 };
 
-export const webhookInputSchema = z.object({
+const builtInWebhookSchema = z.object({
   type: z.enum(WEBHOOK_TYPES),
   url: z
     .string()
@@ -59,11 +59,22 @@ export const webhookInputSchema = z.object({
     .url("Enter the full webhook address, starting with https://")
     .refine((u) => /^https?:\/\//i.test(u), "Webhooks must use http:// or https://"),
 });
+
+/** A notification plugin (blueprint §11) and the values for its configFields. */
+const pluginWebhookSchema = z.object({
+  type: z.custom<`plugin:${string}`>((v) => typeof v === "string" && /^plugin:[a-z0-9][a-z0-9-]{1,40}$/.test(v)),
+  config: z
+    .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,40}$/), z.string().max(1000))
+    .refine((c) => Object.keys(c).length <= 10, "Too many settings"),
+});
+
+export const webhookInputSchema = z.union([builtInWebhookSchema, pluginWebhookSchema]);
 export type WebhookInput = z.infer<typeof webhookInputSchema>;
+export type BuiltInWebhookInput = z.infer<typeof builtInWebhookSchema>;
 
 export interface NotificationSettingsView {
   /** The URL itself is write-only (it usually contains a secret token); only its host is shown. */
-  webhook: { type: WebhookType; host: string } | null;
+  webhook: { type: WebhookType | `plugin:${string}`; host: string } | null;
 }
 
 /** The message a webhook receives. */

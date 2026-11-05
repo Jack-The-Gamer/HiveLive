@@ -21,7 +21,8 @@ ENV NODE_ENV=production \
     API_HOST=0.0.0.0 \
     API_PORT=3000 \
     MEDIA_ROOT=/data/media \
-    CACHE_ROOT=/data/cache
+    CACHE_ROOT=/data/cache \
+    PLUGINS_DIR=/data/plugins
 COPY --from=build /app /app
 # Runs as any user (compose sets PUID:PGID); nothing under /app needs to be writable.
 USER node
