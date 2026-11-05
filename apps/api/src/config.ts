@@ -13,6 +13,7 @@ const envSchema = z.object({
   SESSION_TTL_DAYS: z.coerce.number().positive().default(30),
   /** Set when the API sits behind a reverse proxy (Docker setup), so client IPs come from X-Forwarded-For. */
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
+  MAX_TRANSCODES: z.coerce.number().int().min(1).max(32).default(3),
   HIVELIVE_MASTER_KEY: z
     .string({ error: "HIVELIVE_MASTER_KEY is required" })
     .refine((v) => Buffer.from(v, "base64").length === 32, "HIVELIVE_MASTER_KEY must be 32 bytes, base64-encoded"),
@@ -32,8 +33,12 @@ export interface Config {
   masterKey: Buffer;
   /** Organized library folder. Streaming and deletes are confined to it. */
   mediaRoot: string;
+  /** Cache folder: artwork, converted streams, extracted subtitles. */
+  cacheRoot: string;
   /** Where cached artwork is kept. */
   imageCacheDir: string;
+  /** How many FFmpeg conversions may run at once (they're CPU-heavy). */
+  maxTranscodes: number;
   /** Hosts the image cache may fetch from. */
   imageHosts: string[];
   /** Provider endpoints (overridable to point at mocks). */
@@ -59,7 +64,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: e.TRUST_PROXY === "true",
     masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
     mediaRoot: resolveMediaRoot(env),
+    cacheRoot: resolveDataPath(env.CACHE_ROOT || "./data/cache"),
     imageCacheDir: join(resolveDataPath(env.CACHE_ROOT || "./data/cache"), "images"),
+    maxTranscodes: e.MAX_TRANSCODES,
     imageHosts: allowedImageHosts(env),
     providers: providerUrls(env),
   };

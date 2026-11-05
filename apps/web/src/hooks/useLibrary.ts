@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect } from "react";
 import type { LibrarySort, MediaType, MetadataProvider, ServerEvent } from "@hivelive/shared";
 import { api } from "../lib/api";
+import { detectCaps } from "../lib/capabilities";
 import { connectRealtime } from "../lib/realtime";
 
 export interface LibraryFilters {
@@ -26,7 +27,13 @@ export function useLibraryItem(id: string) {
 }
 
 export function usePlayback(fileId: string) {
-  return useQuery({ queryKey: ["library", "playback", fileId], queryFn: () => api.library.playback(fileId), retry: false });
+  return useQuery({
+    queryKey: ["library", "playback", fileId],
+    queryFn: () => api.library.playback(fileId, detectCaps()),
+    retry: false,
+    // The decision depends on this browser; don't refetch mid-movie.
+    staleTime: Infinity,
+  });
 }
 
 export function useRemoveLibraryItem() {

@@ -28,6 +28,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - name: Install FFmpeg (media tests)
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ;;
+            macOS) brew install ffmpeg ;;
+            Windows) choco install ffmpeg -y --no-progress ;;
+          esac
       - run: pnpm test:unit
       - run: pnpm --filter @hivelive/web build
 
@@ -70,6 +78,8 @@ jobs:
           psql -h localhost -U hivelive -d hivelive_test -c "CREATE DATABASE hivelive_shadow"
           pnpm exec prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma \
             --shadow-database-url "postgresql://hivelive:ci-password@localhost:5432/hivelive_shadow" --exit-code
+      - name: Install FFmpeg (conversion tests)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: pnpm test:integration
 
   # Same tests on macOS, with Postgres and Redis from Homebrew (macOS runners can't run service containers).
@@ -84,7 +94,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Start Postgres 16 and Redis
         run: |
-          brew install postgresql@16 redis
+          brew install postgresql@16 redis ffmpeg
           brew services start postgresql@16
           brew services start redis
           PG="$(brew --prefix postgresql@16)/bin"

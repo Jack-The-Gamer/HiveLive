@@ -4,7 +4,7 @@ import { Queue } from "bullmq";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { PrismaClient } from "@hivelive/db";
-import { API_PREFIX, QUEUES, type EnrichJobData } from "@hivelive/shared";
+import { API_PREFIX, QUEUES, type EnrichJobData, type ProbeJobData } from "@hivelive/shared";
 import { SecretBox } from "@hivelive/shared/node";
 import { createAuthGuards } from "./auth/guard.js";
 import { SessionStore } from "./auth/session-store.js";
@@ -25,6 +25,9 @@ import { discoverRoutes } from "./routes/discover.js";
 import { subtitleRoutes, subtitleSettingsRoutes, subtitleStreamRoutes } from "./routes/subtitles.js";
 import { DiscoverService } from "./services/discover-service.js";
 import { ImageCache } from "./services/image-cache.js";
+import { PlaybackService } from "./services/playback-service.js";
+import { TranscodeManager } from "./services/transcode-manager.js";
+import { playbackRoutes } from "./routes/playback.js";
 import { LibraryService } from "./services/library-service.js";
 import { MetadataService } from "./services/metadata-service.js";
 import { imageRoutes } from "./routes/images.js";
@@ -50,6 +53,8 @@ export interface RouteDeps extends AppDeps {
   images: ImageCache;
   discover: DiscoverService;
   subtitles: SubtitleService;
+  playback: PlaybackService;
+  transcodes: TranscodeManager;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -102,7 +107,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     mediaRoot: deps.config.mediaRoot,
     apiUrl: deps.config.providers.openSubtitlesApi,
   });
-  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles });
+  const probeQueue = new Queue<ProbeJobData>(QUEUES.probeMedia, { connection: deps.redis });
+  app.addHook("onClose", () => probeQueue.close());
+  const playback = new PlaybackService({ prisma: deps.prisma, probeQueue });
+  const transcodes = new TranscodeManager({ cacheRoot: deps.config.cacheRoot, maxSessions: deps.config.maxTranscodes, log: app.log });
+  app.addHook("onClose", () => transcodes.closeAll());
+  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback });
   const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection: deps.redis });
   app.addHook("onClose", () => enrichQueue.close());
   const metadata = new MetadataService({
@@ -124,6 +134,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     images: new ImageCache(deps.config.imageCacheDir, deps.config.imageHosts),
     discover: new DiscoverService({ prisma: deps.prisma, redis: deps.redis, metadata }),
     subtitles,
+    playback,
+    transcodes,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -133,6 +145,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(libraryRoutes, { ...routeDeps, prefix: `${API_PREFIX}/library` });
   await app.register(subtitleRoutes, { ...routeDeps, prefix: `${API_PREFIX}/library/files` });
   await app.register(streamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
+  await app.register(playbackRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
   await app.register(subtitleStreamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
   await app.register(subtitleSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/subtitles` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });

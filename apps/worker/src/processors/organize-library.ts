@@ -27,6 +27,8 @@ export interface OrganizerDeps {
   log?: Pick<Console, "info" | "warn" | "error">;
   /** Called after an item gains files (metadata lookup hooks in here). */
   onOrganized?: (libraryItemId: string) => Promise<void>;
+  /** Called with every media file placed, so each can be probed (codecs, tracks, embedded subtitles). */
+  onFilesPlaced?: (mediaFileIds: string[]) => Promise<void>;
 }
 
 interface Placed {
@@ -180,6 +182,7 @@ export function createOrganizer(deps: OrganizerDeps) {
         libraryItem: { connect: { id: result.item.id } },
         errorMessage: result.skipped.length ? `Skipped ${result.skipped.join(", ")}` : null,
       });
+      await deps.onFilesPlaced?.(result.placed.map((p) => p.mediaFileId));
       await deps.onOrganized?.(result.item.id);
     } catch (err) {
       const message =

@@ -171,6 +171,12 @@ model MediaFile {
   audioCodec    String?
   /// "1080p", "2160p", ...
   resolution    String?
+  durationSecs  Float?
+  width         Int?
+  height        Int?
+  /// ffprobe summary (streams, codecs, languages) as MediaProbe JSON; null until probed.
+  probe         Json?
+  probedAt      DateTime?
   subtitles     SubtitleTrack[]
   downloadJob   DownloadJob?
 }

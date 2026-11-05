@@ -5,6 +5,7 @@ export * from "./downloads.js";
 export * from "./indexers.js";
 export * from "./library.js";
 export * from "./metadata.js";
+export * from "./playback.js";
 export * from "./release.js";
 export * from "./queues.js";
 export * from "./search.js";

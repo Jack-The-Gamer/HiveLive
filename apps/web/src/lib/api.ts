@@ -1,5 +1,8 @@
 import {
   API_PREFIX,
+  capsToQuery,
+  type BrowserCaps,
+  type StreamSessionView,
   type ApiErrorBody,
   type AuthStatus,
   type DiscoverResponse,
@@ -86,7 +89,8 @@ export const api = {
     list: (query: URLSearchParams) => request<LibraryItemSummary[]>("GET", `/library?${query}`),
     detail: (id: string) => request<LibraryItemDetail>("GET", `/library/${id}`),
     remove: (id: string, deleteFiles: boolean) => request<void>("DELETE", `/library/${id}?deleteFiles=${deleteFiles}`),
-    playback: (fileId: string) => request<PlaybackInfo>("GET", `/library/files/${fileId}/playback`),
+    playback: (fileId: string, caps: BrowserCaps) =>
+      request<PlaybackInfo>("GET", `/library/files/${fileId}/playback?${capsToQuery(caps)}`),
     matchCandidates: (id: string, query: { q?: string; year?: number }) => {
       const qs = new URLSearchParams();
       if (query.q) qs.set("q", query.q);
@@ -107,6 +111,20 @@ export const api = {
 
   /** URL for <video src>. Same-origin, so the session cookie is sent automatically. */
   streamUrl: (fileId: string) => `${API_PREFIX}/stream/${fileId}`,
+  streams: {
+    /** Starts an FFmpeg conversion (HLS) of a file for this browser, from startSecs. */
+    create: (fileId: string, caps: BrowserCaps, opts: { startSecs: number; audioIndex: number | null }) =>
+      request<StreamSessionView>("POST", `/stream/${fileId}/sessions`, {
+        ...Object.fromEntries(new URLSearchParams(capsToQuery(caps))),
+        startSecs: opts.startSecs,
+        ...(opts.audioIndex !== null ? { audioIndex: opts.audioIndex } : {}),
+      }),
+    /** Fire-and-forget: survives the page being closed. */
+    stop: (sessionId: string) => {
+      void fetch(`${API_PREFIX}/stream/sessions/${sessionId}`, { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
+    },
+  },
+
   /** URL for <track src>: the subtitle as WebVTT, shifted by offsetMs. */
   subtitleUrl: (fileId: string, trackId: string, offsetMs = 0) =>
     `${API_PREFIX}/stream/${fileId}/subtitles/${trackId}${offsetMs ? `?offset=${offsetMs}` : ""}`,

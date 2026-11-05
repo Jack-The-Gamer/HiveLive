@@ -14,16 +14,28 @@ describe("toWebVtt", () => {
     );
   });
 
-  it("shifts cues by an offset, never below zero", () => {
+  it("shifts cues by an offset", () => {
     const later = toWebVtt(SRT, 2_000);
     expect(later).toContain("00:00:03.500 --> 00:00:06.000");
     expect(later).toContain("00:01:04.250 --> 00:01:07.000");
-    expect(toWebVtt(SRT, -3_000)).toContain("00:00:00.000 --> 00:00:01.000");
+  });
+
+  it("drops cues that end before zero and starts straddling ones at zero (stream started midway)", () => {
+    const earlier = toWebVtt(SRT, -3_000);
+    expect(earlier).toContain("00:00:00.000 --> 00:00:01.000"); // 1.5–4.0 s → 0–1 s
+    const midway = toWebVtt(SRT, -62_000); // stream starts at 62 s
+    expect(midway).not.toContain("Hello there.");
+    expect(midway).toBe("WEBVTT\n\n2\n00:00:00.250 --> 00:00:03.000\nSecond line\n");
   });
 
   it("re-times existing WebVTT without doubling the header", () => {
     const vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:start\nHi\n";
     expect(toWebVtt(vtt, 1_000)).toBe("WEBVTT\n\n00:00:02.000 --> 00:00:03.000 align:start\nHi\n");
+  });
+
+  it("reads WebVTT times without hours (as FFmpeg writes them)", () => {
+    const vtt = "WEBVTT\n\n00:02.023 --> 00:06.023\nEarly\n\n00:40.023 --> 00:45.023\nLate\n";
+    expect(toWebVtt(vtt, -40_023)).toBe("WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nLate\n");
   });
 
   it("handles hours over 9 and cue text with arrows-free dashes", () => {

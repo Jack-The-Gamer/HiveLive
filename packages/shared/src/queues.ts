@@ -3,7 +3,12 @@ export const QUEUES = {
   system: "system",
   organizeLibrary: "organize-library",
   enrichMetadata: "enrich-metadata",
+  probeMedia: "probe-media",
 } as const;
+
+export interface ProbeJobData {
+  mediaFileId: string;
+}
 
 export interface EnrichJobData {
   libraryItemId: string;

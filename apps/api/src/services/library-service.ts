@@ -3,6 +3,7 @@ import { basename, dirname, relative } from "node:path";
 import type { LibraryItem, MediaFile, Prisma, PrismaClient } from "@hivelive/db";
 import {
   playabilityOf,
+  type BrowserCaps,
   type CastMember,
   type MetadataProvider,
   type LibraryItemDetail,
@@ -15,6 +16,7 @@ import { isInside } from "@hivelive/shared/node";
 import type { SubtitleService } from "@hivelive/metadata-adapters";
 import { HttpError } from "../lib/errors.js";
 import { cachedImageUrl } from "./image-cache.js";
+import type { PlaybackService } from "./playback-service.js";
 
 type SummaryRow = LibraryItem & {
   files: Pick<MediaFile, "sizeBytes" | "resolution" | "episodeId">[];
@@ -30,7 +32,9 @@ const summaryInclude = {
 const withSubtitleLanguages = { subtitles: { select: { language: true } } } as const;
 
 export class LibraryService {
-  constructor(private readonly deps: { prisma: PrismaClient; mediaRoot: string; subtitles: SubtitleService }) {}
+  constructor(
+    private readonly deps: { prisma: PrismaClient; mediaRoot: string; subtitles: SubtitleService; playback: PlaybackService },
+  ) {}
 
   fileView(f: MediaFile & { subtitles?: { language: string }[] }): MediaFileView {
     return {
@@ -152,14 +156,20 @@ export class LibraryService {
     return file;
   }
 
-  async playback(id: string): Promise<PlaybackInfo> {
+  /** Everything the player needs. With the browser's capabilities, also how it should play the file. */
+  async playback(id: string, caps?: BrowserCaps): Promise<PlaybackInfo> {
     const file = await this.servableFile(id);
     const full = await this.deps.prisma.mediaFile.findUniqueOrThrow({
       where: { id },
       include: { libraryItem: true, episode: { include: { season: true } }, ...withSubtitleLanguages },
     });
     if (!full.libraryItem) throw new HttpError(404, "NOT_FOUND", "That file isn't attached to a title");
-    const [subtitles, settings] = await Promise.all([this.deps.subtitles.tracks(id), this.deps.subtitles.settings()]);
+    const probe = await this.deps.playback.probeOf(full);
+    const [subtitles, settings, support] = await Promise.all([
+      this.deps.subtitles.tracks(id),
+      this.deps.subtitles.settings(),
+      this.deps.playback.support(),
+    ]);
     return {
       file: this.fileView(full),
       item: { id: full.libraryItem.id, type: full.libraryItem.type, title: full.libraryItem.title, year: full.libraryItem.year },
@@ -169,6 +179,9 @@ export class LibraryService {
       subtitles,
       subtitleSearchAvailable: settings.configured,
       preferredLanguages: settings.languages,
+      media: this.deps.playback.mediaView(probe),
+      decision: caps ? this.deps.playback.decide(full, probe, caps) : null,
+      support,
     };
   }
 

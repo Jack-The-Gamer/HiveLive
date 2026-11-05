@@ -8,11 +8,12 @@ import {
   providerUrls,
   tmdbFromSettings,
 } from "@hivelive/metadata-adapters";
-import { QUEUES, type EnrichJobData, type QueueName } from "@hivelive/shared";
-import { loadWorkspaceEnv, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
+import { QUEUES, type EnrichJobData, type ProbeJobData, type QueueName } from "@hivelive/shared";
+import { loadWorkspaceEnv, resolveDataPath, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
 import { createDownloadSync } from "./download-sync.js";
 import { enrichProcessor } from "./processors/enrich-metadata.js";
 import { createOrganizer, type OrganizeJobData } from "./processors/organize-library.js";
+import { createProber } from "./processors/probe-media.js";
 import { processSystemJob } from "./processors/system.js";
 
 loadWorkspaceEnv();
@@ -36,11 +37,16 @@ const enricher = createEnricher({
 });
 const subtitles = createSubtitleService({ prisma, secrets, mediaRoot, apiUrl: urls.openSubtitlesApi });
 const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection });
+const probeQueue = new Queue<ProbeJobData>(QUEUES.probeMedia, { connection });
+const prober = createProber({ prisma, cacheRoot: resolveDataPath(process.env.CACHE_ROOT || "./data/cache") });
 
 const organizer = createOrganizer({
   prisma,
   redis,
   mediaRoot,
+  onFilesPlaced: async (ids) => {
+    await probeQueue.addBulk(ids.map((mediaFileId) => ({ name: "probe", data: { mediaFileId }, opts: { removeOnComplete: 100, removeOnFail: 100 } })));
+  },
   onOrganized: async (libraryItemId) => {
     await enrichQueue.add("enrich", { libraryItemId }, { removeOnComplete: 100, removeOnFail: 100 });
   },
@@ -53,6 +59,8 @@ const processors: Partial<Record<QueueName, { processor: Processor; concurrency:
   [QUEUES.organizeLibrary]: { processor: organizer.processor, concurrency: 1 },
   // Providers are rate-limited anyway; one at a time keeps it simple.
   [QUEUES.enrichMetadata]: { processor: enrichProcessor(enricher, redis, subtitles), concurrency: 1 },
+  // Probing is quick, but subtitle extraction reads whole files; two at a time.
+  [QUEUES.probeMedia]: { processor: prober.processor, concurrency: 2 },
 };
 
 const workers = Object.entries(processors).map(([queue, { processor, concurrency }]) => {
@@ -80,7 +88,7 @@ async function shutdown(signal: string) {
   console.log(`${signal} received, finishing active jobs...`);
   downloadSync.stop();
   await Promise.all(workers.map((w) => w.close()));
-  await Promise.all([organizeQueue.close(), enrichQueue.close()]);
+  await Promise.all([organizeQueue.close(), enrichQueue.close(), probeQueue.close()]);
   await Promise.allSettled([connection.quit(), redis.quit(), prisma.$disconnect()]);
   process.exit(0);
 }

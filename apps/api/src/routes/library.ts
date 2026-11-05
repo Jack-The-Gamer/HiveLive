@@ -3,6 +3,8 @@ import { stat } from "node:fs/promises";
 import type { FastifyPluginAsync } from "fastify";
 import {
   applyMatchSchema,
+  capsQuerySchema,
+  parseCaps,
   deleteLibraryItemQuerySchema,
   libraryQuerySchema,
   matchSearchQuerySchema,
@@ -25,7 +27,12 @@ export const libraryRoutes: FastifyPluginAsync<RouteDeps> = async (app, { librar
     return reply.code(204).send();
   });
 
-  app.get<IdParams>("/files/:id/playback", { preHandler: guards.requireAuth }, (req) => library.playback(req.params.id));
+  // With ?mse=…&mp4=…&webm=…&hls= (the browser's codecs), the answer includes how to play the file.
+  app.get<IdParams>("/files/:id/playback", { preHandler: guards.requireAuth }, (req) => {
+    const q = req.query as Record<string, string | undefined>;
+    const caps = q.mse !== undefined || q.mp4 !== undefined ? parseCaps(capsQuerySchema.parse(q)) : undefined;
+    return library.playback(req.params.id, caps);
+  });
 
   // ---- metadata (admin) ----
 

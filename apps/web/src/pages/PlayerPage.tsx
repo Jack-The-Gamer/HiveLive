@@ -1,11 +1,11 @@
-import { ArrowLeft, Captions, Minus, Plus, Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, AudioLines, Captions, Minus, Plus, Search } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { PlaybackInfo, SubtitleTrackView } from "@hivelive/shared";
 import { FindSubtitlesDialog } from "../components/player/FindSubtitlesDialog";
+import { VideoPlayer, type VideoPlayerHandle } from "../components/player/VideoPlayer";
 import { FormAlert } from "../components/ui";
 import { usePlayback } from "../hooks/useLibrary";
-import { api } from "../lib/api";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const OFFSET_STEP_MS = 250;
@@ -34,32 +34,35 @@ function initialTrack(info: PlaybackInfo): string | null {
   return match?.id ?? null;
 }
 
+const SOURCE_LABEL: Record<SubtitleTrackView["source"], string> = {
+  local: "",
+  embedded: " · In file",
+  opensubtitles: " · OpenSubtitles",
+  manual: "",
+};
+
 function Player({ info }: { info: PlaybackInfo }) {
   const { item, episode, file } = info;
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [failed, setFailed] = useState(false);
+  const player = useRef<VideoPlayerHandle>(null);
   const [trackId, setTrackId] = useState<string | null>(() => initialTrack(info));
   const [offsetMs, setOffsetMs] = useState(0);
+  const [audioIndex, setAudioIndex] = useState<number | null>(null);
   const [finding, setFinding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const track = info.subtitles.find((t) => t.id === trackId) ?? null;
-
-  // A <track> added after the video loaded starts hidden; show the selected one.
-  useEffect(() => {
-    const tracks = videoRef.current?.textTracks;
-    if (!tracks) return;
-    for (let i = 0; i < tracks.length; i++) tracks[i]!.mode = track ? "showing" : "disabled";
-  }, [track, offsetMs]);
+  const audioTracks = info.media?.audioTracks ?? [];
+  const onError = useCallback((m: string | null) => setError(m), []);
 
   function choose(id: string | null) {
     setTrackId(id);
     setOffsetMs(0);
-    const t = info.subtitles.find((x) => x.id === id);
-    rememberLanguage(t?.language ?? "off");
+    rememberLanguage(info.subtitles.find((x) => x.id === id)?.language ?? "off");
   }
 
   const heading = episode
     ? `${item.title} · S${pad(episode.seasonNumber)}E${pad(episode.episodeNumber)}${episode.title ? ` · ${episode.title}` : ""}`
     : `${item.title}${item.year ? ` (${item.year})` : ""}`;
+  const defaultAudio = audioTracks.find((a) => a.isDefault)?.index ?? null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -67,34 +70,16 @@ function Player({ info }: { info: PlaybackInfo }) {
         <ArrowLeft className="size-4" aria-hidden="true" /> {item.title}
       </Link>
 
-      <div className="overflow-hidden rounded-xl bg-black">
-        <video
-          ref={videoRef}
-          key={file.id}
-          src={api.streamUrl(file.id)}
-          controls
-          autoPlay
-          playsInline
-          preload="metadata"
-          className="aspect-video w-full bg-black"
-          onError={() => setFailed(true)}
-        >
-          {track && (
-            <track
-              // Re-mount on offset change so the browser re-fetches the re-timed cues.
-              key={`${track.id}:${offsetMs}`}
-              kind="subtitles"
-              srcLang={track.language === "und" ? undefined : track.language}
-              label={track.label}
-              src={api.subtitleUrl(file.id, track.id, offsetMs)}
-              default
-              onLoad={(e) => (e.currentTarget.track.mode = "showing")}
-            />
-          )}
-        </video>
-      </div>
+      <VideoPlayer ref={player} info={info} subtitle={track} subtitleOffsetMs={offsetMs} audioIndex={audioIndex} onError={onError} />
 
-      {/* Subtitle controls */}
+      {error && <FormAlert>{error}</FormAlert>}
+      {!info.support.conversionAvailable && info.decision && info.decision.mode !== "direct" && (
+        <p className="text-xs text-amber-300/80">
+          This file may not play in this browser, and the server can't convert it: {info.support.conversionUnavailableReason}
+        </p>
+      )}
+
+      {/* Subtitles and audio */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 text-sm">
         <label className="flex items-center gap-2 text-zinc-300">
           <Captions className="size-4 text-zinc-500" aria-hidden="true" />
@@ -102,13 +87,13 @@ function Player({ info }: { info: PlaybackInfo }) {
           <select
             value={trackId ?? ""}
             onChange={(e) => choose(e.target.value || null)}
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm text-zinc-200"
+            className="max-w-52 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm text-zinc-200"
           >
             <option value="">Off</option>
-            {info.subtitles.map((t: SubtitleTrackView) => (
+            {info.subtitles.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
-                {t.source === "opensubtitles" ? " · OpenSubtitles" : ""}
+                {SOURCE_LABEL[t.source]}
               </option>
             ))}
           </select>
@@ -147,6 +132,27 @@ function Player({ info }: { info: PlaybackInfo }) {
           </div>
         )}
 
+        {audioTracks.length > 1 && (
+          <label className="flex items-center gap-2 text-zinc-300">
+            <AudioLines className="size-4 text-zinc-500" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Audio</span>
+            <select
+              value={audioIndex ?? defaultAudio ?? ""}
+              // Picking the default track again means "no override" (so direct play can resume).
+              onChange={(e) => setAudioIndex(Number(e.target.value) === defaultAudio ? null : Number(e.target.value))}
+              disabled={!info.support.conversionAvailable}
+              title={info.support.conversionAvailable ? undefined : "Switching audio tracks needs FFmpeg on the server"}
+              className="max-w-64 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm text-zinc-200 disabled:opacity-50"
+            >
+              {audioTracks.map((a) => (
+                <option key={a.index} value={a.index}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
         {info.subtitleSearchAvailable ? (
           <button
             type="button"
@@ -163,16 +169,9 @@ function Player({ info }: { info: PlaybackInfo }) {
       <h1 className="text-lg font-semibold">{heading}</h1>
       <p className="text-xs text-zinc-500">
         {file.fileName} · {file.container.toUpperCase()}
-        {file.resolution ? ` · ${file.resolution}` : ""}
+        {info.media?.video ? ` · ${info.media.video.codec.toUpperCase()} ${info.media.video.width}×${info.media.video.height}` : ""}
+        {file.resolution && !info.media?.video ? ` · ${file.resolution}` : ""}
       </p>
-
-      {failed && (
-        <FormAlert>
-          {file.playable === "no"
-            ? `Your browser can't play ${file.container.toUpperCase()} files directly. On-the-fly conversion arrives in a later update.`
-            : "This file couldn't be played. It may use a video or audio format your browser doesn't support (try Chrome or Edge)."}
-        </FormAlert>
-      )}
 
       {info.subtitleSearchAvailable && (
         <FindSubtitlesDialog
@@ -192,10 +191,7 @@ function Player({ info }: { info: PlaybackInfo }) {
   );
 }
 
-/**
- * Plays an already-downloaded library file with the browser's own player, plus subtitles.
- * Byte-range streaming makes seeking work. Transcoding comes in Phase 3.
- */
+/** Plays a library file: directly when the browser can, otherwise converted on the fly (blueprint §8). */
 export function PlayerPage() {
   const { fileId = "" } = useParams();
   const { data, error, isPending } = usePlayback(fileId);

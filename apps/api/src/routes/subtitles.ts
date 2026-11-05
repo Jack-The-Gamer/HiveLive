@@ -1,4 +1,5 @@
 import { readFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import type { FastifyPluginAsync } from "fastify";
 import {
   decodeSubtitle,
@@ -14,6 +15,10 @@ import { viaProvider } from "../lib/provider-errors.js";
 import type { RouteDeps } from "../app.js";
 
 type FileParams = { Params: { id: string } };
+
+/** Subtitle files live next to videos, or (extracted embedded ones) in the cache. Nothing else is served. */
+const servable = (path: string, config: RouteDeps["config"]) =>
+  isInside(path, config.mediaRoot) || isInside(path, join(config.cacheRoot, "subtitles"));
 type TrackParams = { Params: { id: string; trackId: string } };
 
 /** /library/files/:id/subtitles…: list, search OpenSubtitles, download, remove. */
@@ -35,7 +40,7 @@ export const subtitleRoutes: FastifyPluginAsync<RouteDeps> = async (app, { subti
   app.delete<TrackParams>("/:id/subtitles/:trackId", { preHandler: guards.requireAdmin }, async (req, reply) => {
     const track = await prisma.subtitleTrack.findFirst({ where: { id: req.params.trackId, mediaFileId: req.params.id } });
     if (!track) throw new HttpError(404, "NOT_FOUND", "That subtitle track doesn't exist");
-    if (isInside(track.path, config.mediaRoot)) {
+    if (servable(track.path, config)) {
       await unlink(track.path).catch((err: NodeJS.ErrnoException) => {
         if (err.code !== "ENOENT") throw err;
       });
@@ -51,7 +56,7 @@ export const subtitleStreamRoutes: FastifyPluginAsync<RouteDeps> = async (app, {
     const { offset } = vttQuerySchema.parse(req.query);
     const track = await prisma.subtitleTrack.findFirst({ where: { id: req.params.trackId, mediaFileId: req.params.id } });
     if (!track) throw new HttpError(404, "NOT_FOUND", "That subtitle track doesn't exist");
-    if (!isInside(track.path, config.mediaRoot)) throw new HttpError(403, "OUTSIDE_LIBRARY", "That subtitle is outside the library folder");
+    if (!servable(track.path, config)) throw new HttpError(403, "OUTSIDE_LIBRARY", "That subtitle is outside the library folder");
     const bytes = await readFile(track.path).catch(() => null);
     if (!bytes) throw new HttpError(410, "FILE_MISSING", "The subtitle file is no longer on disk");
     return reply

@@ -16,7 +16,9 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - automatic matching with a Fix match picker, and the image cache
   - the Discover page
   - subtitles (kept from downloads, searched and fetched from OpenSubtitles, with a timing adjustment in the player)
-- **Next, Phase 3:** streaming while downloading (WebTorrent), and on-the-fly conversion with FFmpeg for files browsers can't play.
+- **Phase 3, in progress:**
+  - done: play anything, with FFmpeg converting what the browser can't play, audio track switching, and subtitles extracted from MKV files
+  - next: streaming while downloading (WebTorrent)
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -87,6 +89,11 @@ docker compose -f docker/docker-compose.yml up -d --build
 - Node.js 20.12+ (22 LTS recommended)
 - pnpm 10 (`npm install -g pnpm`)
 - Docker, for Postgres and Redis
+- FFmpeg 4.4 or newer (5+ recommended), for playing files the browser can't. Everything else works without it.
+  - **Windows:** `winget install Gyan.FFmpeg`
+  - **macOS:** `brew install ffmpeg`
+  - **Linux:** `sudo apt install ffmpeg` (or your distribution's package)
+  - If it isn't on your `PATH`, set `FFMPEG_PATH` and `FFPROBE_PATH` in `.env`. The Docker image includes it.
 
 All the commands below work the same on Windows, macOS and Linux.
 
@@ -124,6 +131,7 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 | `pnpm test` | All tests (API/worker tests use a separate `hivelive_test` database and Redis DB 15) |
 | `pnpm test:unit` | Package tests only; no Postgres/Redis needed |
 | `pnpm test:integration` | API and worker tests against Postgres/Redis |
+| `pnpm test:linux` | All tests in a Linux container with FFmpeg, against the dev Postgres/Redis (needs `pnpm db:up`). Handy on Windows/macOS, or without a local FFmpeg; pass other pnpm args to run something else, e.g. `pnpm test:linux typecheck` |
 | `pnpm db:migrate` | Create/apply a migration after editing `packages/db/prisma/schema.prisma` |
 | `pnpm db:studio` | Browse the database in Prisma Studio |
 | `pnpm db:down` | Stop the Docker containers (data is kept in volumes) |
@@ -190,7 +198,7 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
   - **In the player:** **Find subtitles** lists results with exact-file matches first. These are found with OpenSubtitles' file hash, so their timing is right.
   - **Automatic download (optional):** fetches the first preferred language whenever something is added to the library.
 - **Player:** a subtitle picker (your last language choice is remembered in this browser) and a **Timing** control in ±0.25 s steps for subtitles that are out of sync. The server re-times cues and serves every format as WebVTT; older non-UTF-8 SRT files are handled too.
-- **Not yet:** subtitles embedded inside MKV files need ffmpeg to extract, which comes with Phase 3.
+- **Embedded:** text subtitles inside MKV/MP4 files (SRT, ASS, mov_text) are extracted by the worker after organizing, and show as "In file" in the picker. Picture-based subtitles (PGS, VobSub) aren't supported yet.
 
 ### Discover
 
@@ -214,10 +222,11 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
 
 Downloads are shared across the household: every signed-in user sees all of them.
 
-**Playback:**
-- Library files stream with HTTP byte ranges, so seeking works.
-- MP4/WebM play everywhere; MKV usually plays in Chrome and Edge.
-- Other formats need the on-the-fly conversion planned for Phase 3.
+**Playback:** the player checks what this browser can decode and picks the lightest option (shown as a badge in the controls; hover it for the reason):
+- **Direct play:** MP4/WebM files the browser handles stream as-is, with HTTP byte ranges.
+- **Repackaging / Converting audio:** the video stream is copied into HLS, and audio is converted to AAC if needed (e.g. AC-3, DTS). Used for MKV files and for switching audio tracks. Cheap on the CPU.
+- **Converting video:** anything else (10-bit H.264, HEVC in Firefox, old codecs) is transcoded to H.264. This needs a reasonably fast CPU; `MAX_TRANSCODES` (default 3) limits how many run at once.
+- Conversions are written to `CACHE_ROOT/transcode` and deleted 30 minutes after the last viewer leaves. Seeking past what's converted restarts the conversion from there.
 
 ## Layout
 
@@ -231,6 +240,7 @@ packages/
   indexer-adapters/  Jackett, Prowlarr and Torznab clients (plugin interface, blueprint §11)
   torrent-clients/   qBittorrent Web API client (Transmission later)
   metadata-adapters/ TMDB and AniList clients, title matching, and the enrichment logic
+  media/     FFmpeg: probing, HLS conversion, subtitle extraction
   shared/    Types and zod schemas shared by API and web
 docker/      Dev Compose stack (Postgres + Redis)
 docs/        Concept, blueprint, and addenda
@@ -249,4 +259,5 @@ docs/        Concept, blueprint, and addenda
 - API and worker run TypeScript directly with `tsx`, including in Docker (no separate build step yet).
 - Docker uses one `server` image for both the API and the worker (blueprint: separate Dockerfiles). Caddy in the `web` image serves the app and does the reverse proxying (blueprint: a separate proxy container). Images are Debian-based rather than Alpine, for Prisma and argon2's native builds.
 - The Docker stack keeps media and downloads in one `/data` mount (blueprint: separate `media` and `downloads` volumes), because hardlinks don't work across mounts.
+- Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

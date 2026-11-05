@@ -52,24 +52,36 @@ export function detectSubtitleFile(fileName: string): DetectedSubtitle {
 
 // ---- WebVTT conversion ----
 
-const TIME = /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})/g;
+/** hh:mm:ss,ttt (SRT) or [hh:]mm:ss.ttt (WebVTT; FFmpeg leaves the hours out). */
+const TIME = /(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{3})/g;
 
-function shift(h: string, m: string, s: string, ms: string, offsetMs: number): string {
-  const total = Math.max(0, Number(h) * 3_600_000 + Number(m) * 60_000 + Number(s) * 1000 + Number(ms) + offsetMs);
+const toMs = (h: string | undefined, m: string, s: string, ms: string) =>
+  Number(h ?? 0) * 3_600_000 + Number(m) * 60_000 + Number(s) * 1000 + Number(ms);
+
+function format(totalMs: number): string {
+  const t = Math.max(0, totalMs);
   const pad = (n: number, w = 2) => String(Math.floor(n)).padStart(w, "0");
-  return `${pad(total / 3_600_000)}:${pad((total / 60_000) % 60)}:${pad((total / 1000) % 60)}.${pad(total % 1000, 3)}`;
+  return `${pad(t / 3_600_000)}:${pad((t / 60_000) % 60)}:${pad((t / 1000) % 60)}.${pad(t % 1000, 3)}`;
 }
 
 /**
  * Converts SRT (or re-times WebVTT) to WebVTT for the browser's <track>, optionally shifting every cue by
- * `offsetMs` to fix subtitles that drift (blueprint §15: manual offset as the fallback to hash matching).
+ * `offsetMs`: to fix subtitles that drift (blueprint §15), and to match a stream that starts midway.
+ * Cues that end up entirely before 0 are dropped; ones that straddle 0 start at 0.
  */
 export function toWebVtt(text: string, offsetMs = 0): string {
   const body = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").replace(/^WEBVTT[^\n]*\n/, "").trim();
-  const lines = body.split("\n").map((line) =>
-    line.includes("-->") ? line.replace(TIME, (_m, h, mm, s, ms) => shift(h, mm, s, ms, offsetMs)) : line,
-  );
-  return `WEBVTT\n\n${lines.join("\n")}\n`;
+  const blocks = body.split(/\n{2,}/).flatMap((block) => {
+    const lines = block.split("\n");
+    const timing = lines.findIndex((l) => l.includes("-->"));
+    if (timing === -1) return [block]; // NOTE/STYLE blocks etc. pass through
+    const times = [...lines[timing]!.matchAll(TIME)].map((m) => toMs(m[1], m[2]!, m[3]!, m[4]!) + offsetMs);
+    if (times.length >= 2 && times[1]! <= 0) return [];
+    let i = 0;
+    lines[timing] = lines[timing]!.replace(TIME, () => format(times[i++]!));
+    return [lines.join("\n")];
+  });
+  return `WEBVTT\n\n${blocks.join("\n\n")}\n`;
 }
 
 /** Subtitle files are often not UTF-8 (older SRTs are usually Windows-1252). */
@@ -83,7 +95,7 @@ export function decodeSubtitle(bytes: Uint8Array): string {
 
 // ---- API shapes ----
 
-export const SUBTITLE_SOURCES = ["local", "opensubtitles", "manual"] as const;
+export const SUBTITLE_SOURCES = ["local", "embedded", "opensubtitles", "manual"] as const;
 export type SubtitleSource = (typeof SUBTITLE_SOURCES)[number];
 
 export interface SubtitleTrackView {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CastMember, MatchStatus, MetadataProvider } from "./metadata.js";
+import type { AudioTrackView, PlaybackDecision, PlaybackSupport } from "./playback.js";
 import type { SubtitleTrackView } from "./subtitles.js";
 
 export const MEDIA_TYPES = ["MOVIE", "TV", "ANIME"] as const;
@@ -113,4 +114,13 @@ export interface PlaybackInfo {
   subtitleSearchAvailable: boolean;
   /** Preferred subtitle languages from settings, first = default. */
   preferredLanguages: string[];
+  /** What's inside the file (null if it couldn't be probed, e.g. FFmpeg missing). */
+  media: {
+    durationSecs: number | null;
+    video: { codec: string; width: number; height: number; bitDepth: number } | null;
+    audioTracks: AudioTrackView[];
+  } | null;
+  /** How this browser should play it; only present when the player sent its capabilities. */
+  decision: PlaybackDecision | null;
+  support: PlaybackSupport;
 }
