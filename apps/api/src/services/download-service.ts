@@ -1,0 +1,227 @@
+import type { FastifyBaseLogger } from "fastify";
+import type { Redis } from "ioredis";
+import { downloadViewInclude, toDownloadView, type DownloadClientConfig, type PrismaClient } from "@hivelive/db";
+import { publishEvent, type SecretBox } from "@hivelive/shared/node";
+import {
+  clientFromStoredConfig,
+  createTorrentClient,
+  infoHashFromMagnet,
+  TorrentClientError,
+  type TorrentClient,
+} from "@hivelive/torrent-clients";
+import type {
+  DownloadClientTestResult,
+  DownloadClientView,
+  DownloadView,
+  ServerEvent,
+} from "@hivelive/shared";
+import { downloadClientInputSchema } from "@hivelive/shared";
+import type { z } from "zod";
+import { HttpError } from "../lib/errors.js";
+import type { IndexerService } from "./indexer-service.js";
+
+type ClientInput = z.output<typeof downloadClientInputSchema>;
+
+export interface DownloadServiceDeps {
+  prisma: PrismaClient;
+  redis: Redis;
+  secrets: SecretBox;
+  indexers: IndexerService;
+  log: FastifyBaseLogger;
+}
+
+/** Turns download-client failures into a 502 whose message the user can act on. */
+async function viaClient<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof TorrentClientError) throw new HttpError(502, "DOWNLOAD_CLIENT_ERROR", err.message);
+    throw err;
+  }
+}
+
+export class DownloadService {
+  private cachedClient: { key: string; client: TorrentClient } | null = null;
+
+  constructor(private readonly deps: DownloadServiceDeps) {}
+
+  private publish(event: ServerEvent): Promise<void> {
+    return publishEvent(this.deps.redis, event);
+  }
+
+  // ---- client settings ----
+
+  getConfig(): Promise<DownloadClientConfig | null> {
+    return this.deps.prisma.downloadClientConfig.findFirst({ where: { isDefault: true } });
+  }
+
+  toClientView(c: DownloadClientConfig): DownloadClientView {
+    return {
+      type: "qbittorrent",
+      baseUrl: c.baseUrl,
+      username: c.usernameEnc ? this.deps.secrets.decrypt(c.usernameEnc) : null,
+      hasPassword: c.passwordEnc !== null,
+      savePath: c.savePath,
+    };
+  }
+
+  /** password: undefined keeps the stored one, "" clears it. */
+  private sealedPassword(input: ClientInput, existing: DownloadClientConfig | null): string | null {
+    if (input.password === undefined) return existing?.passwordEnc ?? null;
+    return input.password ? this.deps.secrets.encrypt(input.password) : null;
+  }
+
+  async saveConfig(input: ClientInput): Promise<DownloadClientView> {
+    const existing = await this.getConfig();
+    const data = {
+      type: input.type,
+      baseUrl: input.baseUrl,
+      usernameEnc: input.username ? this.deps.secrets.encrypt(input.username) : null,
+      passwordEnc: this.sealedPassword(input, existing),
+      savePath: input.savePath || null,
+      isDefault: true,
+    };
+    const saved = existing
+      ? await this.deps.prisma.downloadClientConfig.update({ where: { id: existing.id }, data })
+      : await this.deps.prisma.downloadClientConfig.create({ data });
+    this.cachedClient = null;
+    return this.toClientView(saved);
+  }
+
+  async deleteConfig(): Promise<void> {
+    await this.deps.prisma.downloadClientConfig.deleteMany({});
+    this.cachedClient = null;
+  }
+
+  /** Tests unsaved settings. An omitted password falls back to the stored one, so editing doesn't require re-typing it. */
+  async testConfig(input: ClientInput): Promise<DownloadClientTestResult> {
+    const existing = await this.getConfig();
+    const sealed = this.sealedPassword(input, existing);
+    const client = createTorrentClient(input.type, {
+      baseUrl: input.baseUrl,
+      username: input.username || null,
+      password: sealed ? this.deps.secrets.decrypt(sealed) : null,
+    });
+    try {
+      return { ok: true, ...(await client.test()) };
+    } catch (err) {
+      if (err instanceof TorrentClientError) throw new HttpError(400, "DOWNLOAD_CLIENT_UNREACHABLE", err.message);
+      throw err;
+    }
+  }
+
+  private async client(): Promise<TorrentClient> {
+    const config = await this.getConfig();
+    if (!config) {
+      throw new HttpError(409, "NO_DOWNLOAD_CLIENT", "No download client is set up yet. An admin can add qBittorrent in Settings.");
+    }
+    const key = `${config.id}:${config.updatedAt.getTime()}`;
+    if (this.cachedClient?.key !== key) {
+      this.cachedClient = { key, client: clientFromStoredConfig(config, (s) => this.deps.secrets.decrypt(s)) };
+    }
+    return this.cachedClient.client;
+  }
+
+  // ---- downloads ----
+
+  private async view(id: string): Promise<DownloadView> {
+    const job = await this.deps.prisma.downloadJob.findUniqueOrThrow({ where: { id }, include: downloadViewInclude });
+    return toDownloadView(job);
+  }
+
+  private async findOr404(id: string) {
+    const job = await this.deps.prisma.downloadJob.findUnique({ where: { id } });
+    if (!job) throw new HttpError(404, "NOT_FOUND", "That download doesn't exist");
+    return job;
+  }
+
+  async list(): Promise<DownloadView[]> {
+    const jobs = await this.deps.prisma.downloadJob.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      include: downloadViewInclude,
+    });
+    return jobs.map(toDownloadView);
+  }
+
+  async add(userId: string, resultId: string): Promise<DownloadView> {
+    const { prisma, secrets, indexers } = this.deps;
+    const result = await indexers.getStoredResult(resultId);
+    if (!result) throw new HttpError(410, "RESULT_EXPIRED", "This search result has expired. Search again.");
+
+    const source = result.magnetUri ?? result.downloadUrl;
+    if (!source) throw new HttpError(422, "NO_SOURCE", "This result has no magnet or torrent link");
+    const infoHash = result.infoHash ?? (result.magnetUri ? infoHashFromMagnet(result.magnetUri) : null);
+
+    if (infoHash) {
+      const duplicate = await prisma.downloadJob.findFirst({ where: { infoHash, status: { not: "FAILED" } } });
+      if (duplicate) throw new HttpError(409, "ALREADY_DOWNLOADING", "This torrent is already in Downloads");
+    }
+
+    const client = await this.client();
+    const config = (await this.getConfig())!;
+    const job = await prisma.downloadJob.create({
+      data: {
+        userId,
+        title: result.title,
+        source: secrets.encrypt(source),
+        infoHash,
+        // For magnets the hash is the client's id. For .torrent URLs the worker looks it up by tag,
+        // since the client's hash (from the actual file) is the one that counts.
+        clientJobId: result.magnetUri ? infoHash : null,
+        sizeBytes: result.sizeBytes ? BigInt(result.sizeBytes) : null,
+        indexerName: result.indexerName,
+      },
+    });
+
+    try {
+      // The per-job tag lets the worker find torrents added by .torrent URL, whose hash we don't know yet.
+      await viaClient(() => client.add({ source, tags: ["hivelive", `hivelive-${job.id}`], savePath: config.savePath }));
+    } catch (err) {
+      await prisma.downloadJob.delete({ where: { id: job.id } });
+      throw err;
+    }
+
+    const view = await this.view(job.id);
+    await this.publish({ type: "download:updated", download: view });
+    return view;
+  }
+
+  async pause(id: string): Promise<DownloadView> {
+    const job = await this.findOr404(id);
+    if (!job.clientJobId || !["QUEUED", "DOWNLOADING"].includes(job.status)) {
+      throw new HttpError(409, "CANNOT_PAUSE", "Only active downloads can be paused");
+    }
+    const client = await this.client();
+    await viaClient(() => client.pause([job.clientJobId!]));
+    await this.deps.prisma.downloadJob.update({ where: { id }, data: { status: "PAUSED", downloadSpeed: null, eta: null } });
+    const view = await this.view(id);
+    await this.publish({ type: "download:updated", download: view });
+    return view;
+  }
+
+  async resume(id: string): Promise<DownloadView> {
+    const job = await this.findOr404(id);
+    if (!job.clientJobId || job.status !== "PAUSED") {
+      throw new HttpError(409, "CANNOT_RESUME", "Only paused downloads can be resumed");
+    }
+    const client = await this.client();
+    await viaClient(() => client.resume([job.clientJobId!]));
+    // The worker refines this (e.g. to QUEUED) on its next sync.
+    await this.deps.prisma.downloadJob.update({ where: { id }, data: { status: "DOWNLOADING" } });
+    const view = await this.view(id);
+    await this.publish({ type: "download:updated", download: view });
+    return view;
+  }
+
+  async remove(id: string, deleteFiles: boolean): Promise<void> {
+    const job = await this.findOr404(id);
+    // With no client configured any more, just forget the job.
+    if (job.clientJobId && (await this.getConfig())) {
+      const client = await this.client();
+      await viaClient(() => client.remove([job.clientJobId!], deleteFiles));
+    }
+    await this.deps.prisma.downloadJob.delete({ where: { id } });
+    await this.publish({ type: "download:removed", id });
+  }
+}

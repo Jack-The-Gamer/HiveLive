@@ -1,8 +1,9 @@
-import { Compass, Download, Library } from "lucide-react";
+import { Compass, Library } from "lucide-react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { AppLayout } from "./components/AppLayout";
 import { GuestOnly, RequireAuth } from "./components/RouteGuards";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
+import { DownloadsPage } from "./pages/DownloadsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -46,17 +47,7 @@ export const router = createBrowserRouter([
               />
             ),
           },
-          {
-            path: "/downloads",
-            element: (
-              <ComingSoonPage
-                title="Downloads"
-                icon={Download}
-                phase="Phase 1"
-                description="Live progress for everything downloading through your qBittorrent client."
-              />
-            ),
-          },
+          { path: "/downloads", element: <DownloadsPage /> },
           { path: "/settings", element: <SettingsPage /> },
         ],
       },

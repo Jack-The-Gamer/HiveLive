@@ -4,15 +4,19 @@ import Fastify, { type FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { PrismaClient } from "@hivelive/db";
 import { API_PREFIX } from "@hivelive/shared";
+import { SecretBox } from "@hivelive/shared/node";
 import { createAuthGuards } from "./auth/guard.js";
 import { SessionStore } from "./auth/session-store.js";
 import type { Config } from "./config.js";
 import { registerErrorHandling } from "./lib/errors.js";
-import { SecretBox } from "./lib/secret-box.js";
+import { attachRealtime } from "./realtime.js";
 import { authRoutes } from "./routes/auth.js";
+import { downloadRoutes } from "./routes/downloads.js";
 import { healthRoutes } from "./routes/health.js";
 import { searchRoutes } from "./routes/search.js";
+import { downloadClientSettingsRoutes } from "./routes/settings-download-client.js";
 import { indexerSettingsRoutes } from "./routes/settings-indexers.js";
+import { DownloadService } from "./services/download-service.js";
 import { IndexerService, type IndexerServiceDeps } from "./services/indexer-service.js";
 
 export interface AppDeps {
@@ -29,6 +33,7 @@ export interface RouteDeps extends AppDeps {
   guards: ReturnType<typeof createAuthGuards>;
   secrets: SecretBox;
   indexers: IndexerService;
+  downloads: DownloadService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -64,18 +69,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     log: app.log,
     ...deps.indexerOptions,
   });
+  const downloads = new DownloadService({ prisma: deps.prisma, redis: deps.redis, secrets, indexers, log: app.log });
   const routeDeps: RouteDeps = {
     ...deps,
     sessions,
     guards: createAuthGuards(deps.prisma, sessions),
     secrets,
     indexers,
+    downloads,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
   await app.register(authRoutes, { ...routeDeps, prefix: `${API_PREFIX}/auth` });
   await app.register(searchRoutes, { ...routeDeps, prefix: `${API_PREFIX}/search` });
+  await app.register(downloadRoutes, { ...routeDeps, prefix: `${API_PREFIX}/downloads` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
+  await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });
+
+  await attachRealtime(app, { redis: deps.redis, sessions });
 
   return app;
 }

@@ -10,7 +10,7 @@ export default function setup(): void {
   if (url === process.env.DATABASE_URL) throw new Error("DATABASE_URL_TEST must differ from DATABASE_URL");
 
   execSync("pnpm exec prisma migrate deploy", {
-    cwd: fileURLToPath(new URL("../../../packages/db", import.meta.url)),
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
     env: { ...process.env, DATABASE_URL: url },
     stdio: "inherit",
   });

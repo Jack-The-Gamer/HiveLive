@@ -60,13 +60,16 @@ model IndexerConfig {
 }
 
 model DownloadClientConfig {
-  id          String  @id @default(cuid())
+  id          String   @id @default(cuid())
   /// "qbittorrent" | "transmission"
   type        String
   baseUrl     String
   usernameEnc String?
   passwordEnc String?
-  isDefault   Boolean @default(true)
+  /// Where the client should save files; null = the client's default.
+  savePath    String?
+  isDefault   Boolean  @default(true)
+  updatedAt   DateTime @default(now()) @updatedAt
 }
 
 model LibraryItem {
@@ -157,8 +160,12 @@ model DownloadJob {
   user          User           @relation(fields: [userId], references: [id])
   mediaFileId   String?        @unique
   mediaFile     MediaFile?     @relation(fields: [mediaFileId], references: [id])
-  /// Magnet URI or torrent file reference.
+  /// Release title as the indexer reported it.
+  title         String
+  /// Magnet URI or .torrent URL, encrypted (indexer download URLs can embed API keys).
   source        String
+  infoHash      String?
+  sizeBytes     BigInt?
   indexerName   String?
   status        DownloadStatus @default(QUEUED)
   progress      Float          @default(0)
@@ -166,10 +173,16 @@ model DownloadJob {
   downloadSpeed Int?
   /// Seconds remaining.
   eta           Int?
-  /// Id of the torrent in qBittorrent/Transmission.
+  /// Id of the torrent in qBittorrent/Transmission (the info hash for qBittorrent).
   clientJobId   String?
+  /// File or folder the client downloaded to, once known.
+  downloadedPath String?
+  errorMessage  String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
+
+  @@index([status])
+  @@index([infoHash])
 }
 
 /// Exactly one of libraryItemId (movies) or episodeId (TV/anime) is set.

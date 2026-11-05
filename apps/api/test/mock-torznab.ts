@@ -6,6 +6,8 @@ export interface MockItem {
   infoHash: string;
   seeders: number;
   sizeBytes: number;
+  /** Serve a magnet link instead of a .torrent URL. */
+  magnet?: boolean;
 }
 
 /**
@@ -32,7 +34,7 @@ export async function startMockTorznab(itemsByKey: Record<string, MockItem[]>) {
         (i) => `<item>
           <title>${i.title}</title>
           <guid>${i.infoHash}</guid>
-          <link>http://mock/dl?apikey=${key}&amp;id=${i.infoHash}</link>
+          <link>${i.magnet ? `magnet:?xt=urn:btih:${i.infoHash}&amp;dn=${encodeURIComponent(i.title)}` : `http://mock/dl?apikey=${key}&amp;id=${i.infoHash}`}</link>
           <pubDate>Mon, 03 Nov 2026 10:00:00 +0000</pubDate>
           <torznab:attr name="size" value="${i.sizeBytes}" />
           <torznab:attr name="seeders" value="${i.seeders}" />

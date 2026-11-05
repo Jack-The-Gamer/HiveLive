@@ -24,7 +24,8 @@ export function registerErrorHandling(app: FastifyInstance): void {
     }
 
     const status = "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500;
-    if (status >= 500) {
+    // HttpErrors are deliberate, so their message is shown even for 5xx (e.g. 502 "qBittorrent is down").
+    if (status >= 500 && !(err instanceof HttpError)) {
       req.log.error({ err }, "request failed");
       return reply.code(500).send(body("INTERNAL", "Something went wrong"));
     }

@@ -6,6 +6,9 @@
 - Workspace packages export TypeScript source directly (no build step). Use `.js` extensions in relative imports.
 - `@hivelive/shared` is imported by the browser bundle: no Node imports there except under `@hivelive/shared/node`.
 - API routes are Fastify plugins receiving `RouteDeps` as options (see `apps/api/src/app.ts`). Validate bodies with zod schemas from `@hivelive/shared`; throw `HttpError` for expected failures.
-- API tests hit real Postgres/Redis (`hivelive_test` DB, Redis DB 15). Docker must be up.
+- API and worker tests hit real Postgres/Redis (`hivelive_test` DB, Redis DB 15). Docker must be up. They share that DB, so `pnpm test` runs packages one at a time.
+- Windows: `prisma generate` / `migrate dev` fails with EPERM while `pnpm dev` is running (the engine DLL is locked). Stop the dev server first.
+- Mocks for tests and dev: `scripts/mock-indexer.mjs`, `scripts/mock-qbittorrent.mjs` (importable from tests; types in the `.d.mts`).
+- Realtime: publish `ServerEvent`s with `publishEvent` (`@hivelive/shared/node`); the API relays them over Socket.IO.
 - New dependencies that run install scripts must be added to `onlyBuiltDependencies` in `pnpm-workspace.yaml`.
 - No telemetry/analytics dependencies, ever (blueprint §12). No bundled indexers or content sources (§18).

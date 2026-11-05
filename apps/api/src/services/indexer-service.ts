@@ -22,7 +22,7 @@ import {
   type SearchType,
 } from "@hivelive/shared";
 import { HttpError } from "../lib/errors.js";
-import type { SecretBox } from "../lib/secret-box.js";
+import type { SecretBox } from "@hivelive/shared/node";
 import { applySearchFilters } from "./search-filters.js";
 
 /** A result as cached server-side. downloadUrl/guid never leave the server (they can embed API keys). */
@@ -46,6 +46,9 @@ interface CombinedResults {
 }
 
 const CACHE_TTL_SECONDS = 600;
+/** Longer than the search cache, so results on screen stay downloadable for a while. */
+const RESULT_TTL_SECONDS = 6 * 3600;
+const resultKey = (id: string) => `hl:result:${id}`;
 const CACHE_GENERATION_KEY = "hl:search:gen";
 const MAX_RESULTS = 300;
 /** Circuit breaker: after this many failures in a row, skip the indexer for PAUSE_MS. */
@@ -228,9 +231,18 @@ export class IndexerService {
 
     // Don't cache a total outage; the next search should retry.
     if (combined.indexers.some((i) => i.ok)) {
-      await redis.set(cacheKey, JSON.stringify(combined), "EX", CACHE_TTL_SECONDS);
+      const pipeline = redis.pipeline().set(cacheKey, JSON.stringify(combined), "EX", CACHE_TTL_SECONDS);
+      // Each result is also kept by id, so "Download" can find it (with its private download URL).
+      for (const r of combined.results) pipeline.set(resultKey(r.id), JSON.stringify(r), "EX", RESULT_TTL_SECONDS);
+      await pipeline.exec();
     }
     return { ...combined, cached: false };
+  }
+
+  /** A result from a recent search, including server-only fields. Null once it has expired. */
+  async getStoredResult(id: string): Promise<StoredResult | null> {
+    const raw = await this.deps.redis.get(resultKey(id));
+    return raw ? (JSON.parse(raw) as StoredResult) : null;
   }
 
   private async searchOne(

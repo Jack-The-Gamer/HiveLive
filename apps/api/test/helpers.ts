@@ -42,7 +42,7 @@ export async function createTestContext(options: Pick<AppDeps, "indexerOptions">
     prisma,
     redis,
     async reset() {
-      await prisma.$executeRawUnsafe('TRUNCATE TABLE "User", "IndexerConfig" CASCADE');
+      await prisma.$executeRawUnsafe('TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig" CASCADE');
       await redis.flushdb();
     },
     async signIn(role, username = role.toLowerCase()) {

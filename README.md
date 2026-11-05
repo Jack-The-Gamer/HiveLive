@@ -4,8 +4,8 @@ Self-hosted media manager: search your own indexers, stream, and keep a clean li
 Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/blueprint.md).
 
 **Status:** Phase 1 in progress.
-- Done: foundations (Phase 0), indexer settings (Jackett, Prowlarr, generic Torznab) and unified search.
-- Next: qBittorrent downloads, organizing files into the library, playback.
+- Done: foundations (Phase 0), indexer settings (Jackett, Prowlarr, generic Torznab), unified search, qBittorrent downloads with live progress.
+- Next: organizing finished downloads into the library, then playback.
 
 ## Requirements
 
@@ -39,10 +39,22 @@ Open http://localhost:5173. On a fresh database you'll see the first-run screen 
 | `pnpm db:studio` | Browse the database in Prisma Studio |
 | `pnpm db:down` | Stop the Docker containers (data is kept in volumes) |
 | `pnpm mock:indexer` | Fake Torznab indexer for trying Search without Jackett (see below) |
+| `pnpm mock:qbittorrent` | Fake qBittorrent for trying Downloads without a real client (see below) |
 
-### Trying Search without Jackett or Prowlarr
+### Trying it without Jackett or qBittorrent
 
-`pnpm mock:indexer` starts a fake indexer that lists a few public-domain and Creative Commons films (made-up hashes, nothing downloads). In **Settings → Indexers → Add**, choose **Torznab (generic)**, URL `http://127.0.0.1:9118/api`, API key `dev-mock-key`. Then search for e.g. "night of the living dead" or "bunny".
+Both mocks run until you stop them (Ctrl+C) and nothing is actually downloaded.
+
+- `pnpm mock:indexer`: a fake indexer listing a few public-domain and Creative Commons films with made-up hashes. In **Settings → Indexers → Add**, choose **Torznab (generic)**, URL `http://127.0.0.1:9118/api`, API key `dev-mock-key`. Then search for e.g. "night of the living dead" or "bunny".
+- `pnpm mock:qbittorrent`: a fake qBittorrent whose downloads count up to 100% over a minute. In **Settings → Download client**, URL `http://127.0.0.1:8089`, username `admin`, password `adminadmin`. Then click **Download** on a search result and watch **Downloads**.
+
+### How downloads flow
+
+1. **Download** on a search result sends the magnet or .torrent link to qBittorrent, tagged `hivelive`.
+2. The worker checks qBittorrent every 2 seconds and saves progress to the database.
+3. Each change is published on Redis; the API relays it to open browsers over Socket.IO (`/socket.io`).
+
+Downloads are shared across the household: every signed-in user sees all of them.
 
 ## Layout
 
@@ -54,6 +66,7 @@ apps/
 packages/
   db/        Prisma schema, migrations, and client
   indexer-adapters/  Jackett, Prowlarr and Torznab clients (plugin interface, blueprint §11)
+  torrent-clients/   qBittorrent Web API client (Transmission later)
   shared/    Types and zod schemas shared by API and web
 docker/      Dev Compose stack (Postgres + Redis)
 docs/        Concept, blueprint, and addenda
@@ -65,5 +78,7 @@ docs/        Concept, blueprint, and addenda
 - Login sessions are stored only in Redis, so there's no `Session` table.
 - Stored credentials use AES-256-GCM (Node's built-in crypto) instead of libsodium secretbox.
 - Prowlarr is searched through its own REST API rather than Torznab, so one entry covers all its indexers.
+- Download progress is polled by the worker (not the API), so finished downloads are noticed even with no browser open.
+- Adding a download is `POST /api/v1/downloads { resultId }`; `POST /library` will create library entries once organizing lands.
 - API and worker run TypeScript directly with `tsx`; production Docker images come in a later phase.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

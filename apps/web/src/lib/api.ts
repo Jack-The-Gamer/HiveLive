@@ -2,6 +2,10 @@ import {
   API_PREFIX,
   type ApiErrorBody,
   type AuthStatus,
+  type DownloadClientInput,
+  type DownloadClientTestResult,
+  type DownloadClientView,
+  type DownloadView,
   type IndexerInput,
   type IndexerTestResult,
   type IndexerUpdate,
@@ -53,6 +57,25 @@ export const api = {
   logout: () => request<void>("POST", "/auth/logout"),
 
   search: (query: URLSearchParams) => request<SearchResponse>("GET", `/search?${query}`),
+
+  downloads: {
+    list: () => request<DownloadView[]>("GET", "/downloads"),
+    clientStatus: () => request<{ configured: boolean }>("GET", "/downloads/client-status"),
+    add: (resultId: string) => request<DownloadView>("POST", "/downloads", { resultId }),
+    pause: (id: string) => request<DownloadView>("POST", `/downloads/${id}/pause`),
+    resume: (id: string) => request<DownloadView>("POST", `/downloads/${id}/resume`),
+    remove: (id: string, deleteFiles: boolean) =>
+      request<void>("DELETE", `/downloads/${id}?deleteFiles=${deleteFiles}`),
+  },
+
+  downloadClient: {
+    get: () => request<{ client: DownloadClientView | null }>("GET", "/settings/download-client"),
+    save: (input: DownloadClientInput) =>
+      request<{ client: DownloadClientView }>("PUT", "/settings/download-client", input),
+    remove: () => request<void>("DELETE", "/settings/download-client"),
+    test: (input: DownloadClientInput) =>
+      request<DownloadClientTestResult>("POST", "/settings/download-client/test", input),
+  },
 
   indexers: {
     list: () => request<IndexerView[]>("GET", "/settings/indexers"),
