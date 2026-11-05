@@ -143,6 +143,56 @@ describe("organize-library", () => {
   });
 });
 
+describe("subtitles that come with the download", () => {
+  it("keeps a movie's subtitles next to it, with languages from their names", async () => {
+    makeFiles({
+      "Sintel.2010.1080p/Sintel.2010.1080p.mkv": 5000,
+      "Sintel.2010.1080p/Sintel.2010.1080p.en.srt": 10,
+      "Sintel.2010.1080p/Subs/2_English.srt": 10,
+      "Sintel.2010.1080p/Subs/French.sdh.srt": 10,
+    });
+    const job = await finishedJob("Sintel.2010.1080p", join(downloads, "Sintel.2010.1080p"));
+    await organize(job);
+
+    const dir = join(media, "Movies", "Sintel (2010)");
+    expect(existsSync(join(dir, "Sintel (2010) - 1080p.en.srt"))).toBe(true);
+    expect(existsSync(join(dir, "Sintel (2010) - 1080p.en.2.srt"))).toBe(true);
+    expect(existsSync(join(dir, "Sintel (2010) - 1080p.fr.sdh.srt"))).toBe(true);
+
+    const tracks = await prisma.subtitleTrack.findMany({ orderBy: { path: "asc" } });
+    expect(tracks.map((t) => [t.language, t.hearingImpaired, t.source])).toEqual([
+      ["en", false, "local"],
+      ["en", false, "local"],
+      ["fr", true, "local"],
+    ]);
+
+    // Running again doesn't duplicate anything.
+    await prisma.downloadJob.update({ where: { id: job.id }, data: { status: "SEEDING" } });
+    await organize(job);
+    expect(await prisma.subtitleTrack.count()).toBe(3);
+  });
+
+  it("matches episode subtitles to the right episode", async () => {
+    makeFiles({
+      "Show.S01/Show.S01E01.mkv": 3000,
+      "Show.S01/Show.S01E02.mkv": 3000,
+      "Show.S01/Subs/Show.S01E01/2_English.srt": 10,
+      "Show.S01/Show.S01E02.es.srt": 10,
+      "Show.S01/Subs/random.srt": 10, // can't tell which episode: skipped
+    });
+    await organize(await finishedJob("Show.S01.1080p", join(downloads, "Show.S01")));
+
+    const season = join(media, "TV", "Show", "Season 01");
+    expect(existsSync(join(season, "Show - S01E01.en.srt"))).toBe(true);
+    expect(existsSync(join(season, "Show - S01E02.es.srt"))).toBe(true);
+    const tracks = await prisma.subtitleTrack.findMany({ include: { mediaFile: { include: { episode: true } } } });
+    expect(tracks.map((t) => [t.mediaFile.episode?.episodeNumber, t.language]).sort()).toEqual([
+      [1, "en"],
+      [2, "es"],
+    ]);
+  });
+});
+
 describe("sanitizeSegment", () => {
   it("removes characters that are illegal in file names", () => {
     expect(sanitizeSegment('Mission: Impossible / "Fallout"?')).toBe("Mission Impossible Fallout");

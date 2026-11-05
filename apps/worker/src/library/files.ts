@@ -30,6 +30,19 @@ export async function findVideoFiles(path: string): Promise<VideoFile[]> {
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+const SUBTITLE_EXT = /\.(srt|vtt)$/i;
+
+/** Subtitle files (SRT/WebVTT) anywhere in a download folder. */
+export async function findSubtitleFiles(path: string): Promise<string[]> {
+  const info = await stat(path);
+  if (info.isFile()) return [];
+  const entries = await readdir(path, { withFileTypes: true, recursive: true });
+  return entries
+    .filter((e) => e.isFile() && SUBTITLE_EXT.test(e.name))
+    .map((e) => join(e.parentPath, e.name))
+    .sort();
+}
+
 export type PlaceResult = "hardlink" | "copy" | "exists";
 
 /**

@@ -12,7 +12,8 @@ import {
 } from "@hivelive/db";
 import { parseRelease } from "@hivelive/shared";
 import { mapRemotePath, publishEvent } from "@hivelive/shared/node";
-import { findVideoFiles, OrganizeError, placeFile, type VideoFile } from "../library/files.js";
+import { findSubtitleFiles, findVideoFiles, OrganizeError, placeFile, type VideoFile } from "../library/files.js";
+import { attachLocalSubtitles } from "../library/subtitles.js";
 import { episodePath, moviePath } from "../library/naming.js";
 
 export interface OrganizeJobData {
@@ -32,6 +33,7 @@ interface Placed {
   file: VideoFile;
   dest: string;
   how: string;
+  mediaFileId: string;
 }
 
 /**
@@ -76,8 +78,8 @@ export function createOrganizer(deps: OrganizerDeps) {
     const dest = moviePath(mediaRoot, { title: item.title, year: item.year, quality, sourceFile: main.path });
     const how = await placeFile(main.path, dest);
     const data = { libraryItemId: item.id, ...fileRecord(main, dest, quality) };
-    await prisma.mediaFile.upsert({ where: { path: dest }, create: { path: dest, ...data }, update: data });
-    return { item, placed: [{ file: main, dest, how }], skipped: [] as string[] };
+    const media = await prisma.mediaFile.upsert({ where: { path: dest }, create: { path: dest, ...data }, update: data });
+    return { item, placed: [{ file: main, dest, how, mediaFileId: media.id }], skipped: [] as string[] };
   }
 
   async function organizeEpisodes(
@@ -120,8 +122,8 @@ export function createOrganizer(deps: OrganizerDeps) {
       }
       const how = await placeFile(file.path, dest);
       const data = { libraryItemId: item.id, episodeId: episode.id, ...fileRecord(file, dest, release.quality) };
-      await prisma.mediaFile.upsert({ where: { path: dest }, create: { path: dest, ...data }, update: data });
-      placed.push({ file, dest, how });
+      const media = await prisma.mediaFile.upsert({ where: { path: dest }, create: { path: dest, ...data }, update: data });
+      placed.push({ file, dest, how, mediaFileId: media.id });
     }
 
     if (placed.length === 0) {
@@ -160,6 +162,19 @@ export function createOrganizer(deps: OrganizerDeps) {
           : await organizeEpisodes(type, release.title, release.year, release, videos);
 
       for (const p of result.placed) log.info(`Organized (${p.how}) ${p.file.path} → ${p.dest}`);
+
+      // Subtitles that came with the download go next to their video (blueprint §19.2: Title (Year).en.srt).
+      const subtitles = await findSubtitleFiles(localPath);
+      for (const p of result.placed) {
+        await attachLocalSubtitles(prisma, {
+          subtitles,
+          // A movie's extras aren't organized, so every subtitle belongs to the main file.
+          videos: type === "MOVIE" ? [p.file] : videos,
+          video: p.file,
+          videoDest: p.dest,
+          mediaFileId: p.mediaFileId,
+        });
+      }
       await setJob(job.id, {
         status: "COMPLETE",
         libraryItem: { connect: { id: result.item.id } },

@@ -38,6 +38,9 @@ function FileLine({ file }: { file: MediaFileView }) {
         <span>{formatBytes(file.sizeBytes)}</span>
         <span className="uppercase">{file.container}</span>
         {file.resolution && <span>{file.resolution}</span>}
+        {file.subtitleLanguages.length > 0 && (
+          <span title="Subtitles">CC {file.subtitleLanguages.map((l) => l.toUpperCase()).join(" ")}</span>
+        )}
         {PLAYABLE_HINT[file.playable] && <span className="text-amber-300/80">{PLAYABLE_HINT[file.playable]}</span>}
       </p>
     </div>

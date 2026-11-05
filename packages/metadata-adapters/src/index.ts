@@ -7,6 +7,14 @@ export { AniListClient, ANILIST_API_URL } from "./anilist.js";
 export { TmdbClient, TMDB_API_URL, TMDB_IMAGE_URL } from "./tmdb.js";
 export { decideMatch, normalizeTitle, scoreCandidate, titleSimilarity } from "./match.js";
 export { createEnricher, NO_TMDB_KEY, type Enricher } from "./enrich.js";
+export { OpenSubtitlesClient, OPENSUBTITLES_API_URL, rankSubtitles } from "./opensubtitles.js";
+export {
+  createSubtitleService,
+  NO_OPENSUBTITLES_KEY,
+  SUBTITLE_SETTING,
+  trackView,
+  type SubtitleService,
+} from "./subtitle-service.js";
 
 export const TMDB_KEY_SETTING = "tmdb.apiKey";
 
@@ -18,6 +26,7 @@ export function providerUrls(env: NodeJS.ProcessEnv = process.env) {
     anilistApi: env.ANILIST_API_URL || "https://graphql.anilist.co",
     /** Spacing between AniList requests; only lowered for tests against the mock. */
     anilistMinIntervalMs: env.ANILIST_MIN_INTERVAL_MS ? Number(env.ANILIST_MIN_INTERVAL_MS) : 2_000,
+    openSubtitlesApi: env.OPENSUBTITLES_API_URL || "https://api.opensubtitles.com/api/v1",
   };
 }
 

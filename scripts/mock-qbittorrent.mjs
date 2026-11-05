@@ -4,7 +4,7 @@
 //   pnpm mock:qbittorrent
 //   Settings → Download client: URL http://127.0.0.1:8089, username "admin", password "adminadmin"
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
@@ -27,8 +27,14 @@ export async function startMockQbittorrent(options = {}) {
   function materialize(t) {
     if (!sampleFile || t.materialized || !isAbsolute(t.savePath)) return;
     const dir = join(t.savePath, t.name);
+    const base = t.name.replace(/\s+/g, ".");
     mkdirSync(dir, { recursive: true });
-    copyFileSync(sampleFile, join(dir, `${t.name.replace(/\s+/g, ".")}.mp4`));
+    copyFileSync(sampleFile, join(dir, `${base}.mp4`));
+    // Releases often ship subtitles; include one so the organizer and player have something to show.
+    writeFileSync(
+      join(dir, `${base}.en.srt`),
+      "1\r\n00:00:01,000 --> 00:00:05,000\r\n(Mock subtitle) The first line.\r\n\r\n2\r\n00:00:06,000 --> 00:00:12,000\r\n(Mock subtitle) The second line.\r\n",
+    );
     t.materialized = true;
   }
 

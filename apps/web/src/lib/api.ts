@@ -21,6 +21,10 @@ import {
   type PublicUser,
   type SearchResponse,
   type SetupRequest,
+  type SubtitleSearchResult,
+  type SubtitleSettingsInput,
+  type SubtitleSettingsView,
+  type SubtitleTrackView,
 } from "@hivelive/shared";
 
 export class ApiError extends Error {
@@ -103,6 +107,23 @@ export const api = {
 
   /** URL for <video src>. Same-origin, so the session cookie is sent automatically. */
   streamUrl: (fileId: string) => `${API_PREFIX}/stream/${fileId}`,
+  /** URL for <track src>: the subtitle as WebVTT, shifted by offsetMs. */
+  subtitleUrl: (fileId: string, trackId: string, offsetMs = 0) =>
+    `${API_PREFIX}/stream/${fileId}/subtitles/${trackId}${offsetMs ? `?offset=${offsetMs}` : ""}`,
+
+  subtitles: {
+    search: (fileId: string, language: string) =>
+      request<SubtitleSearchResult[]>("GET", `/library/files/${fileId}/subtitles/search?language=${language}`),
+    download: (fileId: string, result: SubtitleSearchResult) =>
+      request<SubtitleTrackView>("POST", `/library/files/${fileId}/subtitles`, {
+        fileId: result.fileId,
+        language: result.language,
+        hearingImpaired: result.hearingImpaired,
+      }),
+    settings: () => request<SubtitleSettingsView>("GET", "/settings/subtitles"),
+    saveSettings: (input: SubtitleSettingsInput) => request<SubtitleSettingsView>("PUT", "/settings/subtitles", input),
+    removeSettings: () => request<void>("DELETE", "/settings/subtitles"),
+  },
 
   downloadClient: {
     get: () => request<{ client: DownloadClientView | null }>("GET", "/settings/download-client"),

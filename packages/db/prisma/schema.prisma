@@ -176,13 +176,24 @@ model MediaFile {
 }
 
 model SubtitleTrack {
-  id          String    @id @default(cuid())
-  mediaFileId String
-  mediaFile   MediaFile @relation(fields: [mediaFileId], references: [id], onDelete: Cascade)
-  language    String
-  path        String
-  /// "opensubtitles" | "embedded" | "manual"
-  source      String
+  id              String    @id @default(cuid())
+  mediaFileId     String
+  mediaFile       MediaFile @relation(fields: [mediaFileId], references: [id], onDelete: Cascade)
+  /// ISO 639-1, or "und" when unknown.
+  language        String
+  /// Absolute path inside MEDIA_ROOT, next to the video.
+  path            String    @unique
+  /// "local" (came with the download) | "opensubtitles" | "manual"; "embedded" arrives with ffmpeg (Phase 3).
+  source          String
+  /// "srt" | "vtt"
+  format          String    @default("srt")
+  hearingImpaired Boolean   @default(false)
+  forced          Boolean   @default(false)
+  /// Provider id (OpenSubtitles file_id), to avoid downloading the same file twice.
+  externalId      String?
+  createdAt       DateTime  @default(now())
+
+  @@index([mediaFileId])
 }
 
 model DownloadJob {

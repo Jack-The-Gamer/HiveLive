@@ -11,9 +11,12 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - automatic organizing into the library
   - Library and title pages
   - browser playback with seeking
-- **Phase 2 in progress:**
-  - Done: metadata (posters, backdrops, descriptions, genres, ratings, cast and episode names from TMDB/AniList), automatic matching with a Fix match picker, the image cache, and the Discover page.
-  - Next: subtitles.
+- **Phase 2 is complete:**
+  - metadata (posters, backdrops, descriptions, genres, ratings, cast and episode names from TMDB/AniList)
+  - automatic matching with a Fix match picker, and the image cache
+  - the Discover page
+  - subtitles (kept from downloads, searched and fetched from OpenSubtitles, with a timing adjustment in the player)
+- **Next, Phase 3:** streaming while downloading (WebTorrent), and on-the-fly conversion with FFmpeg for files browsers can't play.
 
 ## Requirements
 
@@ -76,6 +79,7 @@ Set the download client's **Save to** folder to an absolute path such as `…/Hi
    - `TMDB_IMAGE_URL=http://127.0.0.1:8095/t/p`
    - `ANILIST_API_URL=http://127.0.0.1:8095/graphql`
 3. In **Settings → Metadata**, use the mock key `mock-tmdb-key-0123456789`.
+4. For subtitles, also set `OPENSUBTITLES_API_URL=http://127.0.0.1:8095/opensubtitles/api/v1` (included in `hivelive-dev-mocks`). In **Settings → Subtitles**, use the key `mock-os-key-1234567890`, optionally with the login `mockuser` / `mockpass`.
 
 The mock only knows a handful of titles, and its data is labelled "(Mock data)".
 
@@ -85,6 +89,18 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
 - **Movies and TV** come from TMDB. Get a free API key at themoviedb.org (Settings → API) and enter it under **Settings → Metadata**. Either the "API Key" or the "API Read Access Token" works. Saving the key looks up everything already in your library.
 - **Matching:** after a download is organized, the worker looks it up. A confident match (title and year agree) is applied automatically. Anything ambiguous, like "The Office" US vs UK, is marked **Check match** for an admin to resolve with **Fix match** on the title page.
 - **Images:** posters, backdrops and cast photos are fetched by the server and cached in `data/cache/images` (`CACHE_ROOT`). Browsers never contact TMDB or AniList directly.
+
+### Subtitles
+
+- **From the download:** `.srt`/`.vtt` files that come with a download are kept during organizing and placed next to the video (`Title (Year).en.srt`).
+  - **Language** comes from the file name: `movie.en.srt`, `movie.eng.srt`, `Subs/2_English.srt`, `English (Forced).srt`, and so on.
+  - **Episodes:** each file is matched to its episode by name, folder or episode number.
+- **OpenSubtitles:** add a free API key in **Settings → Subtitles** (opensubtitles.com → Profile → API consumers).
+  - **Account (optional):** an OpenSubtitles username and password raise the daily download limit.
+  - **In the player:** **Find subtitles** lists results with exact-file matches first. These are found with OpenSubtitles' file hash, so their timing is right.
+  - **Automatic download (optional):** fetches the first preferred language whenever something is added to the library.
+- **Player:** a subtitle picker (your last language choice is remembered in this browser) and a **Timing** control in ±0.25 s steps for subtitles that are out of sync. The server re-times cues and serves every format as WebVTT; older non-UTF-8 SRT files are handled too.
+- **Not yet:** subtitles embedded inside MKV files need ffmpeg to extract, which comes with Phase 3.
 
 ### Discover
 

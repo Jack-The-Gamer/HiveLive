@@ -15,7 +15,8 @@
       "env": {
         "TMDB_API_URL": "http://127.0.0.1:8095/3",
         "TMDB_IMAGE_URL": "http://127.0.0.1:8095/t/p",
-        "ANILIST_API_URL": "http://127.0.0.1:8095/graphql"
+        "ANILIST_API_URL": "http://127.0.0.1:8095/graphql",
+        "OPENSUBTITLES_API_URL": "http://127.0.0.1:8095/opensubtitles/api/v1"
       }
     }
   ]

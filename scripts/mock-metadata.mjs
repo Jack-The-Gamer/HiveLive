@@ -8,6 +8,16 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
 export const MOCK_TMDB_KEY = "mock-tmdb-key-0123456789";
+export const MOCK_OPENSUBTITLES_KEY = "mock-os-key-1234567890";
+export const MOCK_OPENSUBTITLES_LOGIN = { username: "mockuser", password: "mockpass" };
+
+const MOCK_SUBTITLES = [
+  { id: "1", fileId: 1001, language: "en", release: "Mock.Release.Exact.File", downloads: 50, hashOnly: true },
+  { id: "2", fileId: 1002, language: "en", release: "Mock.Release.Popular", downloads: 5000 },
+  { id: "3", fileId: 1003, language: "fr", release: "Mock.Release.French", downloads: 300, machine: true },
+];
+const mockSrt = (fileId) =>
+  `1\r\n00:00:01,000 --> 00:00:04,000\r\n(Mock subtitle ${fileId}) Hello there.\r\n\r\n2\r\n00:00:05,000 --> 00:00:09,500\r\n(Mock) Second line.\r\n`;
 
 const MOVIES = [
   { id: 10331, title: "Night of the Living Dead", date: "1968-10-04", popularity: 30, genres: ["Horror"], runtime: 96 },
@@ -132,6 +142,57 @@ export async function startMockMetadata(options = {}) {
       return res.end(png);
     }
 
+    // OpenSubtitles REST (under /opensubtitles/api/v1) and its file host
+    if (url.pathname.startsWith("/opensubtitles/files/")) {
+      const fileId = url.pathname.match(/(\d+)\.srt$/)?.[1];
+      res.writeHead(200, { "Content-Type": "application/x-subrip" });
+      return res.end(mockSrt(fileId));
+    }
+    if (url.pathname.startsWith("/opensubtitles/api/v1/")) {
+      const osPath = url.pathname.slice("/opensubtitles/api/v1".length);
+      // Like the real API: parameters must be sorted, or you get a redirect.
+      const keys = [...url.searchParams.keys()];
+      if (keys.join() !== [...keys].sort().join()) {
+        res.writeHead(301, { Location: "/sorted-please" });
+        return res.end();
+      }
+      if (req.headers["api-key"] !== MOCK_OPENSUBTITLES_KEY) return json(403, { message: "You cannot consume this service" });
+      let body = {};
+      if (req.method === "POST") {
+        let raw = "";
+        for await (const c of req) raw += c;
+        body = raw ? JSON.parse(raw) : {};
+      }
+      if (osPath === "/infos/formats") return json(200, { data: { output_formats: ["srt"] } });
+      if (osPath === "/login") {
+        const ok = body.username === MOCK_OPENSUBTITLES_LOGIN.username && body.password === MOCK_OPENSUBTITLES_LOGIN.password;
+        return ok ? json(200, { token: "mock-jwt", user: { allowed_downloads: 20 } }) : json(401, { message: "Error, invalid username/password" });
+      }
+      if (osPath === "/subtitles") {
+        const langs = (url.searchParams.get("languages") ?? "").split(",");
+        const hash = url.searchParams.get("moviehash");
+        const data = MOCK_SUBTITLES.filter((s) => langs.includes(s.language) && (!s.hashOnly || hash)).map((s) => ({
+          id: s.id,
+          type: "subtitle",
+          attributes: {
+            language: s.language,
+            release: s.release,
+            download_count: s.downloads,
+            hearing_impaired: false,
+            moviehash_match: Boolean(s.hashOnly && hash),
+            machine_translated: Boolean(s.machine),
+            ai_translated: false,
+            files: [{ file_id: s.fileId, file_name: `${s.release}.srt` }],
+          },
+        }));
+        return json(200, { total_count: data.length, data });
+      }
+      if (osPath === "/download") {
+        return json(200, { link: `http://${req.headers.host}/opensubtitles/files/${body.file_id}.srt`, remaining: 99 });
+      }
+      return json(404, { message: "Not found" });
+    }
+
     // AniList GraphQL
     if (url.pathname === "/graphql" && req.method === "POST") {
       let body = "";
@@ -222,6 +283,7 @@ export async function startMockMetadata(options = {}) {
     tmdbApi: `${base}/3`,
     tmdbImages: `${base}/t/p`,
     anilistApi: `${base}/graphql`,
+    openSubtitlesApi: `${base}/opensubtitles/api/v1`,
     host: `127.0.0.1:${actual}`,
     get requests() {
       return requests;
@@ -233,4 +295,5 @@ export async function startMockMetadata(options = {}) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const mock = await startMockMetadata({ port: Number(process.env.MOCK_METADATA_PORT ?? 8095) });
   console.log(`Mock TMDB at ${mock.tmdbApi} (API key "${MOCK_TMDB_KEY}"), images at ${mock.tmdbImages}, AniList at ${mock.anilistApi}`);
+  console.log(`Mock OpenSubtitles at ${mock.openSubtitlesApi} (API key "${MOCK_OPENSUBTITLES_KEY}", login mockuser/mockpass)`);
 }

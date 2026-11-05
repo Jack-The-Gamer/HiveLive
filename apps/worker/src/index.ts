@@ -1,7 +1,13 @@
 import { Queue, Worker, type Processor } from "bullmq";
 import { Redis } from "ioredis";
 import { createPrismaClient } from "@hivelive/db";
-import { AniListClient, createEnricher, providerUrls, tmdbFromSettings } from "@hivelive/metadata-adapters";
+import {
+  AniListClient,
+  createEnricher,
+  createSubtitleService,
+  providerUrls,
+  tmdbFromSettings,
+} from "@hivelive/metadata-adapters";
 import { QUEUES, type EnrichJobData, type QueueName } from "@hivelive/shared";
 import { loadWorkspaceEnv, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
 import { createDownloadSync } from "./download-sync.js";
@@ -28,6 +34,7 @@ const enricher = createEnricher({
   getTmdb: tmdbFromSettings(prisma, secrets),
   anilist: new AniListClient(urls.anilistApi, urls.anilistMinIntervalMs),
 });
+const subtitles = createSubtitleService({ prisma, secrets, mediaRoot, apiUrl: urls.openSubtitlesApi });
 const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection });
 
 const organizer = createOrganizer({
@@ -45,7 +52,7 @@ const processors: Partial<Record<QueueName, { processor: Processor; concurrency:
   // One at a time, so two downloads of the same show can't create duplicate library entries.
   [QUEUES.organizeLibrary]: { processor: organizer.processor, concurrency: 1 },
   // Providers are rate-limited anyway; one at a time keeps it simple.
-  [QUEUES.enrichMetadata]: { processor: enrichProcessor(enricher, redis), concurrency: 1 },
+  [QUEUES.enrichMetadata]: { processor: enrichProcessor(enricher, redis, subtitles), concurrency: 1 },
 };
 
 const workers = Object.entries(processors).map(([queue, { processor, concurrency }]) => {

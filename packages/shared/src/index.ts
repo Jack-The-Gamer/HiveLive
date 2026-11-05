@@ -8,3 +8,4 @@ export * from "./metadata.js";
 export * from "./release.js";
 export * from "./queues.js";
 export * from "./search.js";
+export * from "./subtitles.js";

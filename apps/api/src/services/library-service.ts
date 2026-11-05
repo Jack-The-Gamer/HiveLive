@@ -12,6 +12,7 @@ import {
   type PlaybackInfo,
 } from "@hivelive/shared";
 import { isInside } from "@hivelive/shared/node";
+import type { SubtitleService } from "@hivelive/metadata-adapters";
 import { HttpError } from "../lib/errors.js";
 import { cachedImageUrl } from "./image-cache.js";
 
@@ -25,10 +26,13 @@ const summaryInclude = {
   seasons: { select: { _count: { select: { episodes: true } } } },
 } as const;
 
-export class LibraryService {
-  constructor(private readonly deps: { prisma: PrismaClient; mediaRoot: string }) {}
+/** Include with media files so views can list their subtitle languages. */
+const withSubtitleLanguages = { subtitles: { select: { language: true } } } as const;
 
-  fileView(f: MediaFile): MediaFileView {
+export class LibraryService {
+  constructor(private readonly deps: { prisma: PrismaClient; mediaRoot: string; subtitles: SubtitleService }) {}
+
+  fileView(f: MediaFile & { subtitles?: { language: string }[] }): MediaFileView {
     return {
       id: f.id,
       fileName: basename(f.path),
@@ -37,6 +41,7 @@ export class LibraryService {
       container: f.container,
       resolution: f.resolution,
       playable: playabilityOf(f.container),
+      subtitleLanguages: [...new Set((f.subtitles ?? []).map((s) => s.language))].sort(),
     };
   }
 
@@ -84,12 +89,12 @@ export class LibraryService {
       where: { id },
       include: {
         ...summaryInclude,
-        files: { where: { episodeId: null }, orderBy: { sizeBytes: "desc" } },
+        files: { where: { episodeId: null }, orderBy: { sizeBytes: "desc" }, include: withSubtitleLanguages },
         seasons: {
           orderBy: { seasonNumber: "asc" },
           include: {
             _count: { select: { episodes: true } },
-            episodes: { orderBy: { episodeNumber: "asc" }, include: { file: true } },
+            episodes: { orderBy: { episodeNumber: "asc" }, include: { file: { include: withSubtitleLanguages } } },
           },
         },
       },
@@ -151,15 +156,19 @@ export class LibraryService {
     const file = await this.servableFile(id);
     const full = await this.deps.prisma.mediaFile.findUniqueOrThrow({
       where: { id },
-      include: { libraryItem: true, episode: { include: { season: true } } },
+      include: { libraryItem: true, episode: { include: { season: true } }, ...withSubtitleLanguages },
     });
     if (!full.libraryItem) throw new HttpError(404, "NOT_FOUND", "That file isn't attached to a title");
+    const [subtitles, settings] = await Promise.all([this.deps.subtitles.tracks(id), this.deps.subtitles.settings()]);
     return {
-      file: this.fileView(file),
+      file: this.fileView(full),
       item: { id: full.libraryItem.id, type: full.libraryItem.type, title: full.libraryItem.title, year: full.libraryItem.year },
       episode: full.episode
         ? { seasonNumber: full.episode.season.seasonNumber, episodeNumber: full.episode.episodeNumber, title: full.episode.title }
         : null,
+      subtitles,
+      subtitleSearchAvailable: settings.configured,
+      preferredLanguages: settings.languages,
     };
   }
 

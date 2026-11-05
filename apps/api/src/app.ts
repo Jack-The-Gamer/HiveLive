@@ -20,7 +20,9 @@ import { downloadClientSettingsRoutes } from "./routes/settings-download-client.
 import { indexerSettingsRoutes } from "./routes/settings-indexers.js";
 import { DownloadService } from "./services/download-service.js";
 import { IndexerService, type IndexerServiceDeps } from "./services/indexer-service.js";
+import { createSubtitleService, type SubtitleService } from "@hivelive/metadata-adapters";
 import { discoverRoutes } from "./routes/discover.js";
+import { subtitleRoutes, subtitleSettingsRoutes, subtitleStreamRoutes } from "./routes/subtitles.js";
 import { DiscoverService } from "./services/discover-service.js";
 import { ImageCache } from "./services/image-cache.js";
 import { LibraryService } from "./services/library-service.js";
@@ -47,6 +49,7 @@ export interface RouteDeps extends AppDeps {
   metadata: MetadataService;
   images: ImageCache;
   discover: DiscoverService;
+  subtitles: SubtitleService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -92,7 +95,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     log: app.log,
     organizeQueue,
   });
-  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot });
+  const subtitles = createSubtitleService({
+    prisma: deps.prisma,
+    secrets,
+    mediaRoot: deps.config.mediaRoot,
+    apiUrl: deps.config.providers.openSubtitlesApi,
+  });
+  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles });
   const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection: deps.redis });
   app.addHook("onClose", () => enrichQueue.close());
   const metadata = new MetadataService({
@@ -113,6 +122,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     metadata,
     images: new ImageCache(deps.config.imageCacheDir, deps.config.imageHosts),
     discover: new DiscoverService({ prisma: deps.prisma, redis: deps.redis, metadata }),
+    subtitles,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -120,7 +130,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(searchRoutes, { ...routeDeps, prefix: `${API_PREFIX}/search` });
   await app.register(downloadRoutes, { ...routeDeps, prefix: `${API_PREFIX}/downloads` });
   await app.register(libraryRoutes, { ...routeDeps, prefix: `${API_PREFIX}/library` });
+  await app.register(subtitleRoutes, { ...routeDeps, prefix: `${API_PREFIX}/library/files` });
   await app.register(streamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
+  await app.register(subtitleStreamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
+  await app.register(subtitleSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/subtitles` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
   await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });
   await app.register(metadataSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/metadata` });

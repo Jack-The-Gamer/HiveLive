@@ -1,6 +1,7 @@
 import { DownloadClientSettings } from "../components/settings/DownloadClientSettings";
 import { IndexerSettings } from "../components/settings/IndexerSettings";
 import { MetadataSettings } from "../components/settings/MetadataSettings";
+import { SubtitleSettings } from "../components/settings/SubtitleSettings";
 import { useCurrentUser } from "../hooks/useAuth";
 
 export function SettingsPage() {
@@ -14,6 +15,7 @@ export function SettingsPage() {
           <IndexerSettings />
           <DownloadClientSettings />
           <MetadataSettings />
+          <SubtitleSettings />
         </>
       ) : (
         <p className="text-zinc-400">Only admins can change server settings.</p>

@@ -4,7 +4,6 @@ import {
   AniListClient,
   createEnricher,
   MetadataError,
-  NO_TMDB_KEY,
   TMDB_KEY_SETTING,
   TmdbClient,
   tmdbFromSettings,
@@ -14,6 +13,7 @@ import {
 import type { EnrichJobData, MetadataCandidate, MetadataProvider, MetadataSettingsView } from "@hivelive/shared";
 import type { SecretBox } from "@hivelive/shared/node";
 import { HttpError } from "../lib/errors.js";
+import { viaProvider } from "../lib/provider-errors.js";
 import { cachedImageUrl } from "./image-cache.js";
 
 export interface MetadataServiceDeps {
@@ -22,18 +22,6 @@ export interface MetadataServiceDeps {
   providers: ReturnType<typeof providerUrls>;
   enrichQueue: Pick<Queue<EnrichJobData>, "add" | "addBulk">;
   log: { info(msg: string): void; warn(msg: string): void };
-}
-
-/** Maps provider failures to HTTP errors a user can act on. */
-async function viaProvider<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (!(err instanceof MetadataError)) throw err;
-    if (err.message === NO_TMDB_KEY) throw new HttpError(409, "NO_TMDB_KEY", err.message);
-    if (err.message === "That title isn't in the library") throw new HttpError(404, "NOT_FOUND", err.message);
-    throw new HttpError(502, "METADATA_PROVIDER_ERROR", err.message);
-  }
 }
 
 export class MetadataService {

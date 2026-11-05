@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CastMember, MatchStatus, MetadataProvider } from "./metadata.js";
+import type { SubtitleTrackView } from "./subtitles.js";
 
 export const MEDIA_TYPES = ["MOVIE", "TV", "ANIME"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
@@ -50,6 +51,8 @@ export interface MediaFileView {
   container: string;
   resolution: string | null;
   playable: Playability;
+  /** Languages of the subtitle tracks this file has, e.g. ["en", "fr"]. */
+  subtitleLanguages: string[];
 }
 
 export interface EpisodeView {
@@ -105,4 +108,9 @@ export interface PlaybackInfo {
   file: MediaFileView;
   item: { id: string; type: MediaType; title: string; year: number | null };
   episode: { seasonNumber: number; episodeNumber: number; title: string | null } | null;
+  subtitles: SubtitleTrackView[];
+  /** Whether OpenSubtitles is set up, so the player can offer "Find subtitles". */
+  subtitleSearchAvailable: boolean;
+  /** Preferred subtitle languages from settings, first = default. */
+  preferredLanguages: string[];
 }
