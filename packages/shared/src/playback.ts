@@ -233,10 +233,31 @@ export interface StreamSessionView {
   /** Where in the file this session starts; the player adds it to the video's currentTime. */
   startSecs: number;
   reasons: string[];
+  /** Video conversions: "NVIDIA NVENC", "Software (libx264)"...; null when the video is copied. */
+  encoder: string | null;
 }
 
 export interface PlaybackSupport {
   /** Whether FFmpeg is installed and new enough to convert files. */
   conversionAvailable: boolean;
   conversionUnavailableReason: string | null;
+  /** Whether video conversions run on a GPU (blueprint §8.3); the player warns about big software conversions. */
+  hardwareEncoding: boolean;
+}
+
+/** Settings → Playback: FFmpeg and the encoder conversions use. */
+export interface HardwareStatusView {
+  /** HW_ACCEL as configured: "auto", "none", or a method. */
+  setting: string;
+  encoder: string;
+  hardware: boolean;
+  /** Set when the GPU kept failing and HiveLive went back to software. */
+  problem: string | null;
+  /** Methods "auto" tried and why each wasn't used. */
+  tried: Array<{ method: string; error: string }>;
+}
+
+export interface PlaybackSettingsView {
+  ffmpeg: { available: boolean; version: string | null; problem: string | null };
+  conversion: HardwareStatusView | null;
 }

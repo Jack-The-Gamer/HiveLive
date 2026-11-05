@@ -133,6 +133,12 @@ function Player({ info, fromStart }: { info: PlaybackInfo; fromStart: boolean })
       )}
 
       {error && <FormAlert>{error}</FormAlert>}
+      {info.support.conversionAvailable && info.decision?.mode === "transcode" && !info.support.hardwareEncoding && (info.media?.video?.height ?? 0) > 1080 && (
+        <p className="text-xs text-amber-300/80">
+          This {info.media!.video!.height >= 2000 ? "4K " : ""}video is being converted without hardware acceleration, so playback may pause if this
+          server can't keep up. An admin can check Settings → Playback.
+        </p>
+      )}
       {!info.support.conversionAvailable && info.decision && info.decision.mode !== "direct" && (
         <p className="text-xs text-amber-300/80">
           This file may not play in this browser, and the server can't convert it: {info.support.conversionUnavailableReason}

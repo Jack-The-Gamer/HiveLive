@@ -22,6 +22,7 @@ import {
   type MetadataProvider,
   type MetadataSettingsView,
   type PlaybackInfo,
+  type PlaybackSettingsView,
   type ContinueWatchingEntry,
   type FollowedShowView,
   type NotificationPluginView,
@@ -149,6 +150,9 @@ export const api = {
     /** Enabled notification plugins, for picking one as your channel. */
     plugins: () => request<NotificationPluginView[]>("GET", "/notifications/plugins"),
   },
+
+  /** Admin: FFmpeg and the conversion encoder. */
+  playbackSettings: () => request<PlaybackSettingsView>("GET", "/settings/playback"),
 
   /** Admin: plugins in PLUGINS_DIR (blueprint §11). */
   plugins: {

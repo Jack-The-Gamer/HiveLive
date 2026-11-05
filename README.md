@@ -24,8 +24,8 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - following shows, with new-episode notifications in the app and by webhook
   - recommendations on Discover ("Because you watched…", genre rows)
 - **Phase 5, in progress:**
-  - done: Transmission as a second download client; plugins for indexers and notification channels
-  - next: hardware-accelerated conversion, NAS docs
+  - done: Transmission as a second download client; plugins for indexers and notification channels; hardware-accelerated conversion
+  - next: NAS docs
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -77,6 +77,13 @@ The commands are the same in PowerShell, cmd, bash and zsh.
 - **Transmission:** choose it under **Settings → Download client** and use its remote-access address (usually `http://host:9091`). Turn on remote access in its preferences (or `rpc-enabled` in `settings.json`); if HiveLive runs on another machine, allow it in `rpc-whitelist` or turn on a username and password. HiveLive's tags become Transmission labels, which need Transmission 3.0 or newer.
 
 **Hardlinks:** keep `media/` and `downloads/` inside the one `HIVELIVE_DATA` folder. Hardlinks only work within a single mount, and otherwise every file gets copied.
+
+**Hardware acceleration:** video conversion uses a GPU when one is passed to the `api` container (see the commented lines under `api` in the compose file); otherwise it uses the CPU.
+- **Intel (Quick Sync via VA-API):** uncomment `devices: /dev/dri` and add the render group to `group_add`. Find its number with `stat -c %g /dev/dri/renderD128` on the host. Intel's driver is in the image.
+- **AMD (VA-API):** the same, plus `EXTRA_PACKAGES=mesa-va-drivers` in `docker/.env`, then rebuild.
+- **NVIDIA (NVENC):** install the NVIDIA Container Toolkit on the host and uncomment the `deploy` block. On Windows, Docker Desktop with WSL 2 passes NVIDIA GPUs through the same way.
+- **Unraid / Synology:** pass `/dev/dri` (Intel/AMD) or the NVIDIA GPU to the container in the template, the same as for Plex or Jellyfin.
+- **Checking it:** **Settings → Playback** shows which encoder is used, and why the others were skipped.
 
 **HTTPS:** put HiveLive behind your existing reverse proxy, or replace `:80` in `docker/Caddyfile` with your domain. Then set `SESSION_COOKIE_SECURE=true`. For access from outside your home, prefer a VPN (WireGuard/Tailscale) over opening ports.
 
@@ -300,7 +307,12 @@ Downloads are shared across the household: every signed-in user sees all of them
 **Playback:** the player checks what this browser can decode and picks the lightest option (shown as a badge in the controls; hover it for the reason):
 - **Direct play:** MP4/WebM files the browser handles stream as-is, with HTTP byte ranges.
 - **Repackaging / Converting audio:** the video stream is copied into HLS, and audio is converted to AAC if needed (e.g. AC-3, DTS). Used for MKV files and for switching audio tracks. Cheap on the CPU.
-- **Converting video:** anything else (10-bit H.264, HEVC in Firefox, old codecs) is transcoded to H.264. This needs a reasonably fast CPU; `MAX_TRANSCODES` (default 3) limits how many run at once.
+- **Converting video:** anything else (10-bit H.264, HEVC in Firefox, old codecs) is transcoded to H.264 (8-bit, at most 1080p). `MAX_TRANSCODES` (default 3) limits how many run at once.
+  - **On a GPU** when there is one: NVIDIA (NVENC), Intel (Quick Sync), Intel/AMD on Linux (VA-API), Apple (VideoToolbox) or AMD on Windows (AMF).
+    - HiveLive tests each with a one-second encode at startup and uses the first that works. Set `HW_ACCEL` to choose (`none` for the CPU only), and `HW_ACCEL_DEVICE` for another VA-API device.
+    - If a GPU conversion fails, it's redone on the CPU. After three failures in a row the GPU is left alone until restart.
+  - **On the CPU** otherwise (libx264). The player warns when it's converting video above 1080p this way, since a slow server may not keep up.
+  - **Settings → Playback** shows the FFmpeg version and the encoder in use. The player's status badge names it too.
 - Conversions are written to `CACHE_ROOT/transcode` and deleted 30 minutes after the last viewer leaves. Seeking past what's converted restarts the conversion from there.
 
 ## Layout
@@ -342,5 +354,6 @@ examples/plugins/  Example plugins and how to write one
 - Plugins: the built-in adapters (Jackett, Prowlarr, TMDB...) implement the same interfaces but run in-process, not in the sandbox. A plugin that throws an error stays on (the error is shown like any adapter error); hanging, crashing or misbehaving switches it off (blueprint: any throw disables it). Plugins are installed by copying folders; there's no upload or delete in the UI.
 - Webhooks are set per user (Settings → Notifications) rather than per followed show (blueprint: a webhook URL on each `NotificationRule`). New episodes come from re-reading followed shows' episode lists on TMDB/AniList, not from TVDB/TMDB calendars.
 - Watch progress is saved per media file (`PUT /api/v1/watch/files/:fileId/progress`), since that's what the player knows; the server works out whether it's a movie or an episode. Favorites are `PUT`/`DELETE /api/v1/watch/favorites/:id` (blueprint: `POST`/`DELETE /favorites/:id`).
+- Hardware acceleration is detected by test encodes (not by probing devices), and decoding falls back to the CPU per file when the GPU can't decode a codec. The image includes Intel's VA-API driver, so in Docker Intel GPUs are best used through VA-API; QSV is only tried if VA-API isn't available.
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

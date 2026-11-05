@@ -14,6 +14,10 @@ const envSchema = z.object({
   /** Set when the API sits behind a reverse proxy (Docker setup), so client IPs come from X-Forwarded-For. */
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   MAX_TRANSCODES: z.coerce.number().int().min(1).max(32).default(3),
+  /** Video conversion on the GPU: "auto" finds one; "none" always uses the CPU; or name nvenc, qsv, vaapi, videotoolbox, amf. */
+  HW_ACCEL: z.enum(["auto", "none", "nvenc", "qsv", "vaapi", "videotoolbox", "amf"]).default("auto"),
+  /** VA-API render node. */
+  HW_ACCEL_DEVICE: z.string().default("/dev/dri/renderD128"),
   /** Preview streams (torrents watched while downloading) allowed at once. */
   MAX_PREVIEWS: z.coerce.number().int().min(1).max(16).default(2),
   /** Port for incoming peer connections while previewing; 0 picks a free one each start. */
@@ -49,6 +53,7 @@ export interface Config {
   imageCacheDir: string;
   /** How many FFmpeg conversions may run at once (they're CPU-heavy). */
   maxTranscodes: number;
+  hwAccel: { setting: "auto" | "none" | "nvenc" | "qsv" | "vaapi" | "videotoolbox" | "amf"; device: string };
   preview: { maxSessions: number; port: number; discovery: "public" | "magnet-peers" };
   publicUrl: string | null;
   allowLocalhostWebhooks: boolean;
@@ -83,6 +88,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pluginsDir: resolveDataPath(env.PLUGINS_DIR || "./data/plugins"),
     imageCacheDir: join(resolveDataPath(env.CACHE_ROOT || "./data/cache"), "images"),
     maxTranscodes: e.MAX_TRANSCODES,
+    hwAccel: { setting: e.HW_ACCEL, device: e.HW_ACCEL_DEVICE },
     preview: { maxSessions: e.MAX_PREVIEWS, port: e.PREVIEW_TORRENT_PORT, discovery: e.PREVIEW_DISCOVERY },
     publicUrl: e.HIVELIVE_PUBLIC_URL || null,
     allowLocalhostWebhooks: e.WEBHOOK_ALLOW_LOCALHOST === "true",

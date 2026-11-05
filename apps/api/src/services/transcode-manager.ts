@@ -4,7 +4,8 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import type { FastifyBaseLogger } from "fastify";
-import { keyframeAtOrBefore, startHls } from "@hivelive/media";
+import { encoderLabel, keyframeAtOrBefore, startHls, type HwAccel } from "@hivelive/media";
+import type { Hardware } from "./hardware.js";
 import { API_PREFIX, type MediaProbe, type PlaybackDecision, type StreamSessionView } from "@hivelive/shared";
 import { HttpError } from "../lib/errors.js";
 
@@ -49,7 +50,7 @@ export class TranscodeManager {
   private readonly reaper: NodeJS.Timeout;
 
   constructor(
-    private readonly deps: { cacheRoot: string; maxSessions: number; log: FastifyBaseLogger },
+    private readonly deps: { cacheRoot: string; maxSessions: number; log: FastifyBaseLogger; hardware?: Hardware },
   ) {
     this.reaper = setInterval(() => void this.reap(), 10_000);
     this.reaper.unref();
@@ -89,33 +90,67 @@ export class TranscodeManager {
 
     const id = randomBytes(9).toString("base64url");
     const dir = join(this.deps.cacheRoot, "transcode", id);
-    const proc = await startHls({
-      input: opts.path,
-      outDir: dir,
-      startSecs: copySeekTarget(opts.startSecs, startSecs, opts.decision.video === "copy"),
-      decision: opts.decision,
-      video: opts.probe.video,
-    });
+    const transcoding = opts.decision.video !== "copy";
+    const hw = transcoding ? ((await this.deps.hardware?.current()) ?? null) : null;
+    const spawn = (withHw: HwAccel | null) =>
+      startHls({
+        input: opts.path,
+        outDir: dir,
+        startSecs: copySeekTarget(opts.startSecs, startSecs, opts.decision.video === "copy"),
+        decision: opts.decision,
+        video: opts.probe.video,
+        hw: withHw,
+      });
+    const proc = await spawn(hw);
     const view: StreamSessionView = {
       id,
       mode: opts.decision.mode === "transcode" ? "transcode" : "remux",
       playlistUrl: `${API_PREFIX}/stream/sessions/${id}/index.m3u8`,
       startSecs,
       reasons: opts.decision.reasons,
+      encoder: transcoding ? encoderLabel(hw) : null,
     };
     const session: Session = { id, userId: opts.userId, mediaFileId: opts.mediaFileId, dir, proc, view, lastAccess: Date.now(), exitCode: null, stderrTail: "", waitMs: opts.waitMs ?? 30_000 };
-    proc.stderr?.on("data", (d: Buffer) => (session.stderrTail = (session.stderrTail + d.toString()).slice(-2000)));
-    proc.on("exit", (code) => {
-      session.exitCode = code ?? -1;
-      session.proc = null;
-      if (code !== 0 && code !== null) this.deps.log.warn(`FFmpeg session ${id} exited with ${code}: ${session.stderrTail.trim()}`);
-    });
-    proc.on("error", (err) => {
-      session.exitCode = -1;
-      session.stderrTail = err.message;
-    });
+
+    const watch = (p: ChildProcess, usedHw: HwAccel | null) => {
+      p.stderr?.on("data", (d: Buffer) => (session.stderrTail = (session.stderrTail + d.toString()).slice(-2000)));
+      p.on("exit", (code) => {
+        if (session.proc !== p) return; // replaced or destroyed
+        const failed = code !== 0 && code !== null;
+        // The GPU couldn't do it (driver, codec, memory): convert in software instead, same session.
+        if (failed && usedHw && !existsSync(join(dir, "index.m3u8")) && this.sessions.get(id) === session) {
+          const reason = session.stderrTail.trim().split("\n").at(-1) ?? `exit code ${code}`;
+          this.deps.hardware?.failed(usedHw, reason);
+          session.stderrTail = "";
+          view.encoder = encoderLabel(null);
+          void spawn(null).then(
+            (next) => {
+              if (this.sessions.get(id) !== session) return void next.kill("SIGKILL");
+              session.proc = next;
+              watch(next, null);
+            },
+            (err: Error) => {
+              session.exitCode = -1;
+              session.stderrTail = err.message;
+            },
+          );
+          return;
+        }
+        if (!failed && usedHw) this.deps.hardware?.succeeded();
+        session.exitCode = code ?? -1;
+        session.proc = null;
+        if (failed) this.deps.log.warn(`FFmpeg session ${id} exited with ${code}: ${session.stderrTail.trim()}`);
+      });
+      p.on("error", (err) => {
+        session.exitCode = -1;
+        session.stderrTail = err.message;
+      });
+    };
+    watch(proc, hw);
     this.sessions.set(id, session);
-    this.deps.log.info(`Stream ${id}: ${view.mode} of ${opts.path} from ${startSecs.toFixed(1)}s (${opts.decision.reasons.join("; ")})`);
+    this.deps.log.info(
+      `Stream ${id}: ${view.mode} of ${opts.path} from ${startSecs.toFixed(1)}s (${opts.decision.reasons.join("; ")})${view.encoder ? ` with ${view.encoder}` : ""}`,
+    );
     return view;
   }
 

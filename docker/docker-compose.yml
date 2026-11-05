@@ -11,6 +11,9 @@ x-server: &server
   build:
     context: ..
     dockerfile: docker/Dockerfile.server
+    args:
+      # e.g. mesa-va-drivers for AMD GPUs (Intel's driver is already included).
+      EXTRA_PACKAGES: ${EXTRA_PACKAGES:-}
   image: hivelive-server:local
   restart: unless-stopped
   # Files HiveLive writes into the data folder are owned by this user (match your NAS/host user).
@@ -28,6 +31,8 @@ x-server: &server
     PREVIEW_TORRENT_PORT: ${PREVIEW_TORRENT_PORT:-0}
     # New-episode notifications: check interval, and HiveLive's address for links in webhook messages.
     NEW_EPISODE_CHECK_HOURS: ${NEW_EPISODE_CHECK_HOURS:-6}
+    # Video conversion on a GPU: auto, none, nvenc, qsv, vaapi, videotoolbox or amf. See README → Hardware acceleration.
+    HW_ACCEL: ${HW_ACCEL:-auto}
     HIVELIVE_PUBLIC_URL: ${HIVELIVE_PUBLIC_URL:-}
     TZ: ${TZ:-UTC}
   volumes:
@@ -69,6 +74,19 @@ services:
   api:
     <<: *server
     command: ["sh", "/app/docker/start-api.sh"]
+    # Optional: hardware-accelerated conversion (README → Hardware acceleration). Intel/AMD (VA-API):
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "109"   # the group that owns /dev/dri/renderD128 on the host: stat -c %g /dev/dri/renderD128
+    # NVIDIA (needs the NVIDIA Container Toolkit on the host):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu, video]
     # Optional: accept incoming peers while streaming. Set PREVIEW_TORRENT_PORT=6890 in docker/.env too.
     # ports:
     #   - "6890:6890"

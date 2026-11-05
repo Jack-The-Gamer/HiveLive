@@ -1,6 +1,7 @@
 import type { Queue } from "bullmq";
 import type { MediaFile, Prisma, PrismaClient } from "@hivelive/db";
 import { ffmpegStatus, probeFile } from "@hivelive/media";
+import type { Hardware } from "./hardware.js";
 import {
   audioTrackLabel,
   decidePlayback,
@@ -9,6 +10,7 @@ import {
   type MediaProbe,
   type PlaybackDecision,
   type PlaybackInfo,
+  type PlaybackSettingsView,
   type PlaybackSupport,
   type ProbeJobData,
 } from "@hivelive/shared";
@@ -16,12 +18,22 @@ import {
 /** Probing on demand, playback decisions, and what the player needs to know about a file's streams. */
 export class PlaybackService {
   constructor(
-    private readonly deps: { prisma: PrismaClient; probeQueue: Pick<Queue<ProbeJobData>, "add"> },
+    private readonly deps: { prisma: PrismaClient; probeQueue: Pick<Queue<ProbeJobData>, "add">; hardware?: Hardware },
   ) {}
 
   async support(): Promise<PlaybackSupport> {
     const s = await ffmpegStatus();
-    return { conversionAvailable: s.available, conversionUnavailableReason: s.problem };
+    const hw = s.available && this.deps.hardware ? await this.deps.hardware.current() : null;
+    return { conversionAvailable: s.available, conversionUnavailableReason: s.problem, hardwareEncoding: hw !== null };
+  }
+
+  /** Settings → Playback. */
+  async settings(): Promise<PlaybackSettingsView> {
+    const s = await ffmpegStatus();
+    return {
+      ffmpeg: { available: s.available, version: s.version, problem: s.problem },
+      conversion: s.available && this.deps.hardware ? await this.deps.hardware.status() : null,
+    };
   }
 
   /**

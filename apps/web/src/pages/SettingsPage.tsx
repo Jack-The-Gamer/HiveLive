@@ -3,6 +3,7 @@ import { IndexerSettings } from "../components/settings/IndexerSettings";
 import { MetadataSettings } from "../components/settings/MetadataSettings";
 import { NotificationSettings } from "../components/settings/NotificationSettings";
 import { PluginSettings } from "../components/settings/PluginSettings";
+import { PlaybackSettings } from "../components/settings/PlaybackSettings";
 import { StreamingSettings } from "../components/settings/StreamingSettings";
 import { SubtitleSettings } from "../components/settings/SubtitleSettings";
 import { useEffect } from "react";
@@ -28,6 +29,7 @@ export function SettingsPage() {
           <DownloadClientSettings />
           <MetadataSettings />
           <SubtitleSettings />
+          <PlaybackSettings />
           <StreamingSettings />
           <PluginSettings />
         </>

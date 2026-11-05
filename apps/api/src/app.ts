@@ -27,6 +27,8 @@ import { DiscoverService } from "./services/discover-service.js";
 import { ImageCache } from "./services/image-cache.js";
 import { PlaybackService } from "./services/playback-service.js";
 import { TranscodeManager } from "./services/transcode-manager.js";
+import { Hardware } from "./services/hardware.js";
+import { playbackSettingsRoutes } from "./routes/settings-playback.js";
 import { playbackRoutes } from "./routes/playback.js";
 import { previewRoutes, previewSettingsRoutes } from "./routes/preview.js";
 import { PreviewService } from "./services/preview-service.js";
@@ -131,8 +133,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const probeQueue = new Queue<ProbeJobData>(QUEUES.probeMedia, { connection: deps.redis });
   app.addHook("onClose", () => probeQueue.close());
-  const playback = new PlaybackService({ prisma: deps.prisma, probeQueue });
-  const transcodes = new TranscodeManager({ cacheRoot: deps.config.cacheRoot, maxSessions: deps.config.maxTranscodes, log: app.log });
+  const hardware = new Hardware({ ...deps.config.hwAccel, log: app.log });
+  if (deps.config.nodeEnv !== "test") hardware.warmUp();
+  const playback = new PlaybackService({ prisma: deps.prisma, probeQueue, hardware });
+  const transcodes = new TranscodeManager({ cacheRoot: deps.config.cacheRoot, maxSessions: deps.config.maxTranscodes, log: app.log, hardware });
   app.addHook("onClose", () => transcodes.closeAll());
   const previews = new PreviewService({
     prisma: deps.prisma,
@@ -213,6 +217,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(notificationRoutes, { ...routeDeps, prefix: `${API_PREFIX}/notifications` });
   await app.register(notificationPluginRoutes, { ...routeDeps, prefix: `${API_PREFIX}/notifications/plugins` });
   await app.register(pluginSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/plugins` });
+  await app.register(playbackSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/playback` });
 
   await attachRealtime(app, { redis: deps.redis, sessions });
 

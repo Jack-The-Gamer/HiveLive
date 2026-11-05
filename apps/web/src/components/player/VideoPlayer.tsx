@@ -66,7 +66,7 @@ function statusOf(active: Active | null, decision: PlaybackDecision | null): Pla
   const { session } = active;
   const convertsAudio = session.reasons.some((r) => /audio/i.test(r) && /AAC/.test(r));
   const label = session.mode === "transcode" ? "Converting video" : convertsAudio ? "Converting audio" : "Repackaging";
-  return { label, reasons: session.reasons };
+  return { label, reasons: session.encoder ? [...session.reasons, `Encoder: ${session.encoder}`] : session.reasons };
 }
 
 /**

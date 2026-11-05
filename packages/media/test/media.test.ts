@@ -12,6 +12,11 @@ import {
   hlsArgs,
   keyframeAtOrBefore,
   parseFfmpegVersion,
+  candidatesFor,
+  detectHwAccel,
+  encoderLabel,
+  h264EncodeArgs,
+  HW_METHODS,
   parseProbe,
   probeFile,
   startHls,
@@ -71,8 +76,35 @@ describe("hlsArgs", () => {
   it("transcodes to 8-bit H.264 capped at 1080p, seeking before the input", () => {
     const a = hlsArgs({ ...base, startSecs: 754.5, decision: { video: "h264", audio: "copy", audioIndex: 1 } });
     expect(a.slice(a.indexOf("-ss"), a.indexOf("-ss") + 4)).toEqual(["-ss", "754.500", "-i", "/m/in.mkv"]);
-    expect(a.join(" ")).toMatch(/-c:v libx264 .*-pix_fmt yuv420p -vf scale='min\(1920,iw\)':-2/);
+    expect(a.join(" ")).toMatch(/-vf scale='min\(1920,iw\)':-2,format=yuv420p -c:v libx264 -preset veryfast -crf 21/);
+    expect(a.join(" ")).toContain("-force_key_frames expr:gte(t,n_forced*4)");
     expect(a).toContain("fmp4");
+  });
+
+  it("puts hardware decoding before the input and uses the GPU encoder", () => {
+    const nvenc = hlsArgs({ ...base, startSecs: 10, decision: { video: "h264", audio: "aac", audioIndex: 1 }, hw: { method: "nvenc" } });
+    expect(nvenc.slice(nvenc.indexOf("-hwaccel"), nvenc.indexOf("-hwaccel") + 6)).toEqual(["-hwaccel", "cuda", "-ss", "10.000", "-i", "/m/in.mkv"]);
+    expect(nvenc.join(" ")).toContain("-c:v h264_nvenc -preset p4");
+
+    const vaapi = hlsArgs({ ...base, startSecs: 0, decision: { video: "h264", audio: "aac", audioIndex: 1 }, hw: { method: "vaapi", device: "/dev/dri/renderD129" } });
+    expect(vaapi.join(" ")).toContain("-init_hw_device vaapi=hl:/dev/dri/renderD129 -hwaccel vaapi -hwaccel_device hl -filter_hw_device hl -i");
+    expect(vaapi.join(" ")).toContain("format=nv12,hwupload -c:v h264_vaapi");
+
+    // Copying video never touches the GPU.
+    const copy = hlsArgs({ ...base, startSecs: 0, decision: { video: "copy", audio: "aac", audioIndex: 1 }, hw: { method: "nvenc" } });
+    expect(copy).not.toContain("-hwaccel");
+  });
+
+  it("has a recipe for every method, each 8-bit and capped at 1080p", () => {
+    for (const method of HW_METHODS) {
+      const a = h264EncodeArgs({ method }, 96);
+      expect(a.filter, method).toMatch(/^scale='min\(1920,iw\)':-2,format=(yuv420p|nv12)/);
+      expect(a.output.join(" "), method).toContain("-g 96");
+      expect(a.output[1], method).toMatch(/^h264_/);
+    }
+    expect(encoderLabel(null)).toBe("Software (libx264)");
+    expect(candidatesFor("darwin")).toEqual(["videotoolbox"]);
+    expect(candidatesFor("linux")).toEqual(["nvenc", "vaapi", "qsv"]);
   });
 });
 
@@ -94,6 +126,14 @@ async function waitFor(path: string, ms = 20_000) {
 }
 
 describe.skipIf(!status.available)(`with FFmpeg ${status.version ?? "(not installed)"}`, () => {
+  it("detects a working hardware encoder, or settles on software", async () => {
+    const found = await detectHwAccel("auto");
+    // Whatever this machine has: a method that passed its test encode, or null with a reason for each candidate.
+    if (found.hw) expect(HW_METHODS).toContain(found.hw.method);
+    else expect(found.tried.map((t) => t.method)).toEqual(candidatesFor(process.platform));
+    expect(await detectHwAccel("none")).toEqual({ hw: null, tried: [] });
+  }, 90_000);
+
   beforeAll(() => {
     // 6 s test card: H.264 video (a keyframe every 2 s), AC-3 English + AAC Japanese audio, and an embedded English SRT.
     const srt = join(dir, "in.srt");

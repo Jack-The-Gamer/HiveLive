@@ -1,9 +1,13 @@
 # HiveLive API + worker (same image, different start script; see docker-compose.yml).
 # Debian slim rather than Alpine: Prisma's engines and @node-rs/argon2 ship glibc builds for x64 and arm64.
-# FFmpeg (5.1 on bookworm) probes files and converts the ones browsers can't play.
+# FFmpeg (5.1 on bookworm) probes files and converts the ones browsers can't play. It can encode on NVIDIA
+# (NVENC, with the NVIDIA container toolkit) and VA-API GPUs; Intel's VA-API driver is included on x64.
+# EXTRA_PACKAGES adds more, e.g. mesa-va-drivers for AMD GPUs (see README → Hardware acceleration).
 FROM node:22-bookworm-slim AS base
+ARG EXTRA_PACKAGES=""
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates ffmpeg \
+  && drivers="" && if [ "$(dpkg --print-architecture)" = amd64 ]; then drivers=intel-media-va-driver; fi \
+  && apt-get install -y --no-install-recommends openssl ca-certificates ffmpeg $drivers $EXTRA_PACKAGES \
   && rm -rf /var/lib/apt/lists/* \
   && npm install -g pnpm@10.18.3
 ENV CHECKPOINT_DISABLE=1 \

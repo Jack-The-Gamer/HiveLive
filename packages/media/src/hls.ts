@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { PlaybackDecision, ProbeVideo } from "@hivelive/shared";
 import { ffmpegPaths, type FfmpegPaths } from "./ffmpeg.js";
+import { h264EncodeArgs, type HwAccel } from "./hwaccel.js";
 
 const run = promisify(execFile);
 
@@ -14,8 +15,8 @@ export interface HlsJob {
   startSecs: number;
   decision: Pick<PlaybackDecision, "video" | "audio" | "audioIndex">;
   video: ProbeVideo | null;
-  /** Encoder for transcodes: libx264 (software, works everywhere) or a hardware one. */
-  encoder?: string;
+  /** Hardware encoder for transcodes; null/absent = libx264 (software, works everywhere). */
+  hw?: HwAccel | null;
 }
 
 /**
@@ -26,6 +27,11 @@ export interface HlsJob {
 export function hlsArgs(job: HlsJob): string[] {
   const { decision, video } = job;
   const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"];
+  const transcode = decision.video !== "copy";
+  const gop = SEGMENT_SECONDS * 2 * 12; // ~2 keyframes per segment at 24fps, kept fixed for clean segment cuts
+  const encode = transcode ? h264EncodeArgs(job.hw ?? null, gop) : null;
+  // Hardware decoders and devices go before the input.
+  if (encode) args.push(...encode.input);
   // Seek before -i: fast (jumps to the nearest keyframe), and output timestamps start at 0.
   if (job.startSecs > 0) args.push("-ss", job.startSecs.toFixed(3));
   args.push("-i", job.input, "-map", `0:${video?.index ?? "v:0"}`);
@@ -36,21 +42,8 @@ export function hlsArgs(job: HlsJob): string[] {
     // Browsers need the hvc1 tag for HEVC in MP4/fMP4.
     if (video?.codec === "hevc") args.push("-tag:v", "hvc1");
   } else {
-    const gop = String(SEGMENT_SECONDS * 2 * 12); // ~2 keyframes per segment at 24fps, kept fixed for clean segment cuts
-    args.push(
-      "-c:v", job.encoder ?? "libx264",
-      "-preset", "veryfast",
-      "-crf", "21",
-      "-maxrate", "12M",
-      "-bufsize", "24M",
-      "-pix_fmt", "yuv420p", // 10-bit sources → 8-bit, which every browser decodes
-      // Cap at 1080p: 4K software transcodes are too slow on typical home servers (blueprint §15).
-      "-vf", "scale='min(1920,iw)':-2",
-      "-g", gop,
-      "-keyint_min", gop,
-      "-sc_threshold", "0",
-      "-force_key_frames", `expr:gte(t,n_forced*${SEGMENT_SECONDS})`,
-    );
+    // H.264 on the GPU when one was detected, libx264 otherwise; 8-bit, capped at 1080p (blueprint §15).
+    args.push("-vf", encode!.filter, ...encode!.output, "-force_key_frames", `expr:gte(t,n_forced*${SEGMENT_SECONDS})`);
   }
 
   if (decision.audio === "copy") args.push("-c:a", "copy");
