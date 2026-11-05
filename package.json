@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.18.3",
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22"
   },
   "scripts": {
     "env:init": "node scripts/setup-env.mjs",
@@ -24,10 +24,12 @@
     "docker:down": "docker compose -f docker/docker-compose.yml down",
     "mock:indexer": "node scripts/mock-indexer.mjs",
     "mock:qbittorrent": "node scripts/mock-qbittorrent.mjs",
-    "mock:metadata": "node scripts/mock-metadata.mjs"
+    "mock:metadata": "node scripts/mock-metadata.mjs",
+    "mock:seeder": "node scripts/mock-seeder.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.7.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "webtorrent": "^3.0.21"
   }
 }

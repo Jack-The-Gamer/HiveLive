@@ -2,9 +2,11 @@ import { Check, Magnet } from "lucide-react";
 import { useState } from "react";
 import type { SearchResult } from "@hivelive/shared";
 import { useDownloads } from "../../hooks/useDownloads";
+import { usePreviewSupport } from "../../hooks/usePreview";
 import { formatAge, formatBytes } from "../../lib/format";
 import { Badge } from "../ui";
 import { DownloadButton } from "./DownloadButton";
+import { StreamButton } from "./StreamButton";
 
 function seederClass(n: number) {
   if (n >= 10) return "text-emerald-400";
@@ -42,6 +44,7 @@ export function ResultsList({ results }: { results: SearchResult[] }) {
   const { data: downloads } = useDownloads();
   const activeHashes = new Set(downloads?.filter((d) => d.status !== "FAILED").map((d) => d.infoHash));
   const isInDownloads = (r: SearchResult) => r.infoHash !== null && activeHashes.has(r.infoHash);
+  const canStream = usePreviewSupport().data?.enabled ?? false;
 
   return (
     <>
@@ -57,7 +60,7 @@ export function ResultsList({ results }: { results: SearchResult[] }) {
               S / L
             </th>
             <th className="w-16 px-4 py-2 text-right font-medium">Age</th>
-            <th className="w-44 py-2 pl-2" aria-label="Actions" />
+            <th className={`${canStream ? "w-60" : "w-44"} py-2 pl-2`} aria-label="Actions" />
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-800/70">
@@ -83,6 +86,7 @@ export function ResultsList({ results }: { results: SearchResult[] }) {
               <td className="py-1 pl-2">
                 <div className="flex items-center justify-end gap-1">
                   <CopyMagnet result={r} />
+                  {canStream && <StreamButton result={r} />}
                   <DownloadButton result={r} inDownloads={isInDownloads(r)} />
                 </div>
               </td>
@@ -109,6 +113,7 @@ export function ResultsList({ results }: { results: SearchResult[] }) {
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <DownloadButton result={r} inDownloads={isInDownloads(r)} />
+              {canStream && <StreamButton result={r} />}
               <CopyMagnet result={r} />
             </div>
           </li>

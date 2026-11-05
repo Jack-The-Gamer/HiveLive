@@ -1,11 +1,26 @@
 import type Hls from "hls.js";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { PlaybackInfo, StreamSessionView, SubtitleTrackView } from "@hivelive/shared";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import type { BrowserCaps, PlaybackDecision, PlaybackSupport, StreamSessionView, SubtitleTrackView } from "@hivelive/shared";
 import { api } from "../../lib/api";
 import { detectCaps } from "../../lib/capabilities";
 import { PlayerControls } from "./PlayerControls";
 
-type Source = { kind: "direct"; url: string } | { kind: "hls"; session: StreamSessionView };
+type Active = { kind: "direct"; url: string } | { kind: "hls"; session: StreamSessionView };
+
+/** Something to play: a library file or a preview (a torrent that's still downloading). */
+export interface PlayableSource {
+  /** Changes when it's a different video, which restarts the player. */
+  key: string;
+  directUrl: string;
+  decision: PlaybackDecision | null;
+  support: PlaybackSupport;
+  durationSecs: number | null;
+  createSession: (caps: BrowserCaps, opts: { startSecs: number; audioIndex: number | null }) => Promise<StreamSessionView>;
+  /** URL of a subtitle track as WebVTT, shifted by offsetMs; null when the source has no subtitles. */
+  subtitleUrl: ((trackId: string, offsetMs: number) => string) | null;
+  /** Data arrives slowly (a torrent): give the converter much longer to produce the first segment. */
+  slow?: boolean;
+}
 
 export interface PlayerStatus {
   /** What's happening, for the badge: "Direct play", "Converting audio", ... */
@@ -19,41 +34,47 @@ export interface VideoPlayerHandle {
 }
 
 interface Props {
-  info: PlaybackInfo;
+  source: PlayableSource;
   subtitle: SubtitleTrackView | null;
   subtitleOffsetMs: number;
   /** null = the file's default audio track. */
   audioIndex: number | null;
   onError: (message: string | null) => void;
+  /** Parts of the file already downloaded, as [start, end] fractions, shaded on the seek bar. */
+  downloaded?: Array<[number, number]>;
+  /** Extra badge in the control bar (e.g. buffer health while previewing). */
+  badge?: ReactNode;
 }
 
-function statusOf(source: Source | null, info: PlaybackInfo): PlayerStatus {
-  if (!source) return { label: "Loading…", reasons: [] };
-  if (source.kind === "direct") return { label: "Direct play", reasons: info.decision?.reasons ?? [] };
-  const { session } = source;
+function statusOf(active: Active | null, decision: PlaybackDecision | null): PlayerStatus {
+  if (!active) return { label: "Loading…", reasons: [] };
+  if (active.kind === "direct") return { label: "Direct play", reasons: decision?.reasons ?? [] };
+  const { session } = active;
   const convertsAudio = session.reasons.some((r) => /audio/i.test(r) && /AAC/.test(r));
   const label = session.mode === "transcode" ? "Converting video" : convertsAudio ? "Converting audio" : "Repackaging";
   return { label, reasons: session.reasons };
 }
 
 /**
- * Plays a library file: directly when the browser can, otherwise through an FFmpeg HLS session
- * (blueprint §8). Time and seeking are always absolute in the file, even when a session started midway.
+ * Plays a video: directly when the browser can, otherwise through an FFmpeg HLS session (blueprint §8).
+ * Time and seeking are always absolute in the file, even when a session started midway.
  */
 export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPlayer(
-  { info, subtitle, subtitleOffsetMs, audioIndex, onError },
+  { source, subtitle, subtitleOffsetMs, audioIndex, onError, downloaded, badge },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const sessionRef = useRef<string | null>(null);
-  const [source, setSource] = useState<Source | null>(null);
+  // The latest source, for callbacks that outlive a render (its key decides when to restart).
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+  const [active, setActive] = useState<Active | null>(null);
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
   /** Before the first load we want to start playing; after that, restarts keep play/pause as it was. */
   const started = useRef(false);
-  const fileId = info.file.id;
-  const canConvert = info.support.conversionAvailable;
+  const canConvert = source.support.conversionAvailable;
 
   const absoluteTime = useCallback(() => offset + (videoRef.current?.currentTime ?? 0), [offset]);
   useImperativeHandle(ref, () => ({ currentTime: absoluteTime }), [absoluteTime]);
@@ -65,10 +86,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     sessionRef.current = null;
   }, []);
 
-  /** Switches to a source, resuming at `at` seconds (absolute) and keeping play/pause state. */
+  /** Switches to direct play or a conversion, resuming at `at` seconds (absolute) and keeping play/pause state. */
   const load = useCallback(
     async (mode: "direct" | "hls", at: number, wantAudio: number | null) => {
       const video = videoRef.current;
+      const src = sourceRef.current;
       if (!video) return;
       const wasPlaying = !started.current || !video.paused;
       started.current = true;
@@ -77,18 +99,32 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       stopSession();
       try {
         if (mode === "direct") {
-          video.src = api.streamUrl(fileId);
+          video.src = src.directUrl;
           setOffset(0);
-          setSource({ kind: "direct", url: video.src });
+          setActive({ kind: "direct", url: video.src });
           video.currentTime = at;
         } else {
-          const session = await api.streams.create(fileId, detectCaps(), { startSecs: at, audioIndex: wantAudio });
+          const session = await src.createSession(detectCaps(), { startSecs: at, audioIndex: wantAudio });
           sessionRef.current = session.id;
           setOffset(session.startSecs);
-          setSource({ kind: "hls", session });
+          setActive({ kind: "hls", session });
           const { default: HlsLib } = await import("hls.js"); // only downloaded when a file needs converting
           if (HlsLib.isSupported()) {
-            const hls = new HlsLib({ startPosition: 0, maxBufferLength: 30, backBufferLength: 60 });
+            // The playlist appears once FFmpeg has written its first segment; from a torrent that can take a while.
+            const firstByteMs = src.slow ? 130_000 : 40_000;
+            const hls = new HlsLib({
+              startPosition: 0,
+              maxBufferLength: 30,
+              backBufferLength: 60,
+              manifestLoadPolicy: {
+                default: {
+                  maxTimeToFirstByteMs: firstByteMs,
+                  maxLoadTimeMs: firstByteMs + 10_000,
+                  timeoutRetry: { maxNumRetry: 1, retryDelayMs: 0, maxRetryDelayMs: 0 },
+                  errorRetry: { maxNumRetry: 2, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+                },
+              },
+            });
             hlsRef.current = hls;
             hls.on(HlsLib.Events.ERROR, (_e, data) => {
               if (!data.fatal) return;
@@ -109,16 +145,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         setBusy(false);
       }
     },
-    [fileId, onError, stopSession],
+    [onError, stopSession],
   );
 
   // Initial source: what the server decided for this browser.
   useEffect(() => {
-    const d = info.decision;
-    if (d && d.mode !== "direct" && canConvert) void load("hls", 0, null);
+    started.current = false;
+    const d = sourceRef.current.decision;
+    if (d && d.mode !== "direct" && sourceRef.current.support.conversionAvailable) void load("hls", 0, null);
     else void load("direct", 0, null);
     return stopSession;
-  }, [fileId]);
+  }, [source.key]);
 
   // Switching audio track: back to direct play for the default track if that's how we started, otherwise a session.
   const firstAudio = useRef(true);
@@ -128,7 +165,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       return;
     }
     const at = absoluteTime();
-    const backToDirect = audioIndex === null && info.decision?.mode === "direct";
+    const backToDirect = audioIndex === null && sourceRef.current.decision?.mode === "direct";
     void load(backToDirect ? "direct" : "hls", at, audioIndex);
   }, [audioIndex]);
 
@@ -136,8 +173,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const seek = useCallback(
     (target: number) => {
       const video = videoRef.current;
-      if (!video || !source) return;
-      if (source.kind === "direct") {
+      if (!video || !active) return;
+      if (active.kind === "direct") {
         video.currentTime = target;
         return;
       }
@@ -146,20 +183,20 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       if (rel >= 0 && rel <= seekable) video.currentTime = rel;
       else void load("hls", target, audioIndex);
     },
-    [audioIndex, load, offset, source],
+    [audioIndex, load, offset, active],
   );
 
   // Direct play failed (unexpected codec, corrupt header...): fall back to converting.
   const onVideoError = () => {
-    if (source?.kind === "direct" && canConvert) {
+    if (active?.kind === "direct" && canConvert) {
       onError(null);
       void load("hls", absoluteTime(), audioIndex);
-    } else if (source?.kind === "direct") {
-      onError(info.support.conversionUnavailableReason ?? "This file couldn't be played in this browser.");
+    } else if (active?.kind === "direct") {
+      onError(source.support.conversionUnavailableReason ?? "This file couldn't be played in this browser.");
     }
   };
 
-  const status = statusOf(source, info);
+  const status = statusOf(active, source.decision);
   // Subtitle cues are in file time; the video element's clock starts at the session's start.
   const trackOffset = subtitleOffsetMs - Math.round(offset * 1000);
 
@@ -167,11 +204,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     <PlayerControls
       videoRef={videoRef}
       offset={offset}
-      duration={info.media?.durationSecs ?? null}
-      converting={source?.kind === "hls"}
+      duration={source.durationSecs}
+      converting={active?.kind === "hls"}
       busy={busy}
       status={status}
       onSeek={seek}
+      downloaded={downloaded}
+      badge={badge}
     >
       <video
         ref={videoRef}
@@ -180,13 +219,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         className="h-full w-full bg-black"
         onError={onVideoError}
       >
-        {subtitle && (
+        {subtitle && source.subtitleUrl && (
           <track
             key={`${subtitle.id}:${trackOffset}`}
             kind="subtitles"
             srcLang={subtitle.language === "und" ? undefined : subtitle.language}
             label={subtitle.label}
-            src={api.subtitleUrl(fileId, subtitle.id, trackOffset)}
+            src={source.subtitleUrl(subtitle.id, trackOffset)}
             default
             onLoad={(e) => (e.currentTarget.track.mode = "showing")}
           />

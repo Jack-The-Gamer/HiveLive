@@ -1,11 +1,12 @@
 import { ArrowLeft, AudioLines, Captions, Minus, Plus, Search } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { PlaybackInfo, SubtitleTrackView } from "@hivelive/shared";
 import { FindSubtitlesDialog } from "../components/player/FindSubtitlesDialog";
-import { VideoPlayer, type VideoPlayerHandle } from "../components/player/VideoPlayer";
+import { VideoPlayer, type PlayableSource, type VideoPlayerHandle } from "../components/player/VideoPlayer";
 import { FormAlert } from "../components/ui";
 import { usePlayback } from "../hooks/useLibrary";
+import { api } from "../lib/api";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const OFFSET_STEP_MS = 250;
@@ -52,6 +53,18 @@ function Player({ info }: { info: PlaybackInfo }) {
   const track = info.subtitles.find((t) => t.id === trackId) ?? null;
   const audioTracks = info.media?.audioTracks ?? [];
   const onError = useCallback((m: string | null) => setError(m), []);
+  const source = useMemo<PlayableSource>(
+    () => ({
+      key: file.id,
+      directUrl: api.streamUrl(file.id),
+      decision: info.decision,
+      support: info.support,
+      durationSecs: info.media?.durationSecs ?? null,
+      createSession: (caps, opts) => api.streams.create(file.id, caps, opts),
+      subtitleUrl: (trackId, offsetMs) => api.subtitleUrl(file.id, trackId, offsetMs),
+    }),
+    [file.id, info],
+  );
 
   function choose(id: string | null) {
     setTrackId(id);
@@ -70,7 +83,7 @@ function Player({ info }: { info: PlaybackInfo }) {
         <ArrowLeft className="size-4" aria-hidden="true" /> {item.title}
       </Link>
 
-      <VideoPlayer ref={player} info={info} subtitle={track} subtitleOffsetMs={offsetMs} audioIndex={audioIndex} onError={onError} />
+      <VideoPlayer ref={player} source={source} subtitle={track} subtitleOffsetMs={offsetMs} audioIndex={audioIndex} onError={onError} />
 
       {error && <FormAlert>{error}</FormAlert>}
       {!info.support.conversionAvailable && info.decision && info.decision.mode !== "direct" && (

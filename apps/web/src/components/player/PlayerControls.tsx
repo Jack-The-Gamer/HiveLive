@@ -19,6 +19,9 @@ interface Props {
   busy: boolean;
   status: PlayerStatus;
   onSeek: (absoluteSecs: number) => void;
+  /** Downloaded parts of the file ([start, end] fractions), while previewing a torrent. */
+  downloaded?: Array<[number, number]>;
+  badge?: ReactNode;
   children: ReactNode;
 }
 
@@ -26,7 +29,7 @@ interface Props {
  * Custom player controls (blueprint §16): the same on every browser and for direct or converted streams.
  * The seek bar shows buffered ranges and, while converting, how far FFmpeg has got.
  */
-export function PlayerControls({ videoRef, offset, duration, converting, busy, status, onSeek, children }: Props) {
+export function PlayerControls({ videoRef, offset, duration, converting, busy, status, onSeek, downloaded, badge, children }: Props) {
   const wrapper = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(true);
   const [time, setTime] = useState(0); // relative to the video element
@@ -213,6 +216,14 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
         {/* Seek bar */}
         <div className="relative h-4">
           <div className="absolute inset-x-0 top-1.5 h-1 rounded-full bg-white/20">
+            {/* Downloaded from peers: roughly where in time, assuming an even bitrate. */}
+            {downloaded?.map(([s, e]) => (
+              <div
+                key={`dl-${s}`}
+                className="absolute inset-y-0 bg-sky-300/25"
+                style={{ left: `${s * 100}%`, width: `${Math.max(0.3, (e - s) * 100)}%` }}
+              />
+            ))}
             {converting && (
               <div
                 className="absolute inset-y-0 rounded-full bg-white/15"
@@ -259,7 +270,9 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
             {clock(current)} <span className="text-white/50">/ {clock(total)}</span>
           </span>
 
-          <span className="ml-auto hidden rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/80 sm:inline" title={status.reasons.join("\n")}>
+          <span className="ml-auto" />
+          {badge}
+          <span className="hidden rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/80 sm:inline" title={status.reasons.join("\n")}>
             {status.label}
           </span>
 

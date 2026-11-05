@@ -28,6 +28,10 @@ import { ImageCache } from "./services/image-cache.js";
 import { PlaybackService } from "./services/playback-service.js";
 import { TranscodeManager } from "./services/transcode-manager.js";
 import { playbackRoutes } from "./routes/playback.js";
+import { previewRoutes, previewSettingsRoutes } from "./routes/preview.js";
+import { PreviewService } from "./services/preview-service.js";
+import { PreviewEngine } from "@hivelive/torrent-clients/preview";
+import { join } from "node:path";
 import { LibraryService } from "./services/library-service.js";
 import { MetadataService } from "./services/metadata-service.js";
 import { imageRoutes } from "./routes/images.js";
@@ -55,6 +59,7 @@ export interface RouteDeps extends AppDeps {
   subtitles: SubtitleService;
   playback: PlaybackService;
   transcodes: TranscodeManager;
+  previews: PreviewService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -112,6 +117,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const playback = new PlaybackService({ prisma: deps.prisma, probeQueue });
   const transcodes = new TranscodeManager({ cacheRoot: deps.config.cacheRoot, maxSessions: deps.config.maxTranscodes, log: app.log });
   app.addHook("onClose", () => transcodes.closeAll());
+  const previews = new PreviewService({
+    prisma: deps.prisma,
+    engine: new PreviewEngine({
+      dataRoot: join(deps.config.cacheRoot, "preview"),
+      port: deps.config.preview.port,
+      discovery: deps.config.preview.discovery,
+      log: (m) => app.log.warn(m),
+    }),
+    indexers,
+    downloads,
+    playback,
+    transcodes,
+    maxSessions: deps.config.preview.maxSessions,
+    log: app.log,
+  });
+  // Before the transcodes close (hooks run in reverse order of registration).
+  app.addHook("onClose", () => previews.shutdown());
   const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback });
   const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection: deps.redis });
   app.addHook("onClose", () => enrichQueue.close());
@@ -136,6 +158,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     subtitles,
     playback,
     transcodes,
+    previews,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -146,6 +169,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(subtitleRoutes, { ...routeDeps, prefix: `${API_PREFIX}/library/files` });
   await app.register(streamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
   await app.register(playbackRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
+  await app.register(previewRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream/preview` });
+  await app.register(previewSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/preview` });
   await app.register(subtitleStreamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
   await app.register(subtitleSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/subtitles` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });

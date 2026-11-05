@@ -8,8 +8,15 @@ onlyBuiltDependencies:
   - "@prisma/engines"
   - "@tailwindcss/oxide"
   - esbuild
+  # WebTorrent: WebRTC peers (downloads its prebuilt binary) and uTP (prebuilds included).
+  - node-datachannel
   - prisma
+  - utp-native
 
 # Optional native speed-up for BullMQ; the pure-JS fallback is fine.
 ignoredBuiltDependencies:
   - msgpackr-extract
+  # Optional speed-ups for WebTorrent's WebSocket tracker client.
+  - bufferutil
+  - utf-8-validate
+  - ip-set

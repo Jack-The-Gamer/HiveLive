@@ -16,9 +16,10 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - automatic matching with a Fix match picker, and the image cache
   - the Discover page
   - subtitles (kept from downloads, searched and fetched from OpenSubtitles, with a timing adjustment in the player)
-- **Phase 3, in progress:**
-  - done: play anything, with FFmpeg converting what the browser can't play, audio track switching, and subtitles extracted from MKV files
-  - next: streaming while downloading (WebTorrent)
+- **Phase 3 is complete:**
+  - play anything, with FFmpeg converting what the browser can't play, audio track switching, and subtitles extracted from MKV files
+  - streaming while downloading: watch a search result straight from the swarm, then **Add to library** (off until an admin turns it on)
+- **Next, Phase 4:** watch progress and Continue Watching, favorites, and new-episode tracking.
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -61,6 +62,7 @@ The commands are the same in PowerShell, cmd, bash and zsh.
 - **`web`:** Caddy, serving the app and proxying `/api` and `/socket.io`.
 - **`api`:** applies database migrations on start.
 - **`worker`:** downloads, organizing, metadata and subtitles.
+- **Streaming while downloading** runs inside `api`. It connects to peers on its own (outgoing only by default). To also accept incoming peers, set `PREVIEW_TORRENT_PORT` in `docker/.env` and uncomment the matching `ports` lines under `api` in the compose file.
 - **`postgres`, `redis`:** internal only, never exposed.
 
 **qBittorrent:**
@@ -86,7 +88,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 ## Run from source (development)
 
 **Requirements:**
-- Node.js 20.12+ (22 LTS recommended)
+- Node.js 22 or newer
 - pnpm 10 (`npm install -g pnpm`)
 - Docker, for Postgres and Redis
 - FFmpeg 4.4 or newer (5+ recommended), for playing files the browser can't. Everything else works without it.
@@ -139,6 +141,7 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 | `pnpm mock:indexer` | Fake Torznab indexer for trying Search without Jackett (see below) |
 | `pnpm mock:qbittorrent` | Fake qBittorrent for trying Downloads without a real client (see below) |
 | `pnpm mock:metadata` | Fake TMDB + AniList + OpenSubtitles on port 8095 (see below) |
+| `pnpm mock:seeder` | Shares local videos over BitTorrent, for trying Stream (see below) |
 
 **CI** runs on every push:
 - **Type-checking, unit tests and the web build:** Windows, macOS and Linux.
@@ -170,6 +173,12 @@ pnpm mock:qbittorrent --sample data/sample.mp4 --duration 20000
 
 Set the download client's **Save to** folder to an absolute path, such as `C:\…\HiveLive\data\downloads` or `/home/you/HiveLive/data/downloads`. Finished downloads, including a sample `.srt`, get organized into `data/media` (`MEDIA_ROOT`) and appear in the Library.
 
+**Streaming while downloading, without a real swarm:**
+1. Run `pnpm mock:indexer`, plus `pnpm mock:qbittorrent` if you want to try Add to library.
+2. Run `pnpm mock:seeder`. It shares `data/sample.mp4` (or the videos you name) from this machine. Add `--speed 100` to cap it at 100 KB/s and watch it buffer.
+3. Start the app with `PREVIEW_DISCOVERY=magnet-peers` (the `hivelive-dev-mocks` launch entry sets it), so it only talks to the seeder.
+4. Turn on **Settings → Streaming**, search for "seeded" and click **Stream**.
+
 **Metadata without a TMDB account:**
 1. Run `pnpm mock:metadata`.
 2. Point the app at it by adding these lines to `.env` (works on every OS; the `hivelive-dev-mocks` entry in `.claude/launch.json` sets them for you instead):
@@ -199,6 +208,20 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
   - **Automatic download (optional):** fetches the first preferred language whenever something is added to the library.
 - **Player:** a subtitle picker (your last language choice is remembered in this browser) and a **Timing** control in ±0.25 s steps for subtitles that are out of sync. The server re-times cues and serves every format as WebVTT; older non-UTF-8 SRT files are handled too.
 - **Embedded:** text subtitles inside MKV/MP4 files (SRT, ASS, mov_text) are extracted by the worker after organizing, and show as "In file" in the picker. Picture-based subtitles (PGS, VobSub) aren't supported yet.
+
+### Streaming while downloading
+
+- **Turning it on:** an admin switches on **Settings → Streaming**. It's off by default, because HiveLive's server then connects to peers itself, not through qBittorrent. If qBittorrent uses a VPN, streaming doesn't, so peers see the server's own IP address.
+- **Watching:** **Stream** on a search result opens the player. HiveLive fetches the torrent's file list, picks the largest video, and starts playing after the first few seconds have downloaded. Pieces are fetched in order from wherever you're watching, so jumping ahead plays again after a short wait.
+  - **Converting:** FFmpeg converts while it reads, as for library files (MKV, AC-3 audio and so on).
+  - **Season packs:** a **Video** menu switches to another file in the torrent.
+  - **Buffer health:** a badge in the controls shows how much has downloaded and how fast. The seek bar shades the downloaded parts.
+- **Add to library:** hands the same torrent to qBittorrent, which downloads it properly. It's then organized into the Library like any other download.
+- **Afterwards:** leaving the player (or 5 minutes without anyone watching) stops streaming and deletes the partial download from `CACHE_ROOT/preview`. The full file is downloaded while you watch, so you need enough free space there for it.
+- **Limits:**
+  - one stream per user, and `MAX_PREVIEWS` (default 2) at once on the server
+  - incoming peer connections use `PREVIEW_TORRENT_PORT` (default: a random port)
+  - subtitles aren't available while streaming: add it to the library first
 
 ### Discover
 
@@ -259,5 +282,7 @@ docs/        Concept, blueprint, and addenda
 - API and worker run TypeScript directly with `tsx`, including in Docker (no separate build step yet).
 - Docker uses one `server` image for both the API and the worker (blueprint: separate Dockerfiles). Caddy in the `web` image serves the app and does the reverse proxying (blueprint: a separate proxy container). Images are Debian-based rather than Alpine, for Prisma and argon2's native builds.
 - The Docker stack keeps media and downloads in one `/data` mount (blueprint: separate `media` and `downloads` volumes), because hardlinks don't work across mounts.
+- The WebTorrent engine runs inside the API process (blueprint: in the worker), so its streams can be served without a hop between processes. The player polls the stream's status every 2 seconds instead of subscribing over Socket.IO.
+- "Add to library" downloads the torrent again with qBittorrent rather than reusing the streamed pieces, since qBittorrent may run on another machine or in another container. Streaming carries on while it downloads.
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

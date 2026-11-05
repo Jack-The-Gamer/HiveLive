@@ -19,6 +19,8 @@ interface Session {
   /** null while running; the exit code once FFmpeg finished. */
   exitCode: number | null;
   stderrTail: string;
+  /** How long a request waits for FFmpeg to write a file. */
+  waitMs: number;
 }
 
 const FILE_NAME = /^(index\.m3u8|init\.mp4|seg_\d{5}\.m4s)$/;
@@ -64,6 +66,8 @@ export class TranscodeManager {
     probe: MediaProbe;
     decision: PlaybackDecision;
     startSecs: number;
+    /** Longer for slow sources, such as a torrent that's still downloading. Default 30 s. */
+    waitMs?: number;
   }): Promise<StreamSessionView> {
     // One stream per user and file: replace an older one (seeking, switching audio).
     for (const s of this.sessions.values()) {
@@ -99,7 +103,7 @@ export class TranscodeManager {
       startSecs,
       reasons: opts.decision.reasons,
     };
-    const session: Session = { id, userId: opts.userId, mediaFileId: opts.mediaFileId, dir, proc, view, lastAccess: Date.now(), exitCode: null, stderrTail: "" };
+    const session: Session = { id, userId: opts.userId, mediaFileId: opts.mediaFileId, dir, proc, view, lastAccess: Date.now(), exitCode: null, stderrTail: "", waitMs: opts.waitMs ?? 30_000 };
     proc.stderr?.on("data", (d: Buffer) => (session.stderrTail = (session.stderrTail + d.toString()).slice(-2000)));
     proc.on("exit", (code) => {
       session.exitCode = code ?? -1;
@@ -123,7 +127,7 @@ export class TranscodeManager {
     s.lastAccess = Date.now();
     const path = join(s.dir, name);
 
-    const deadline = Date.now() + 30_000;
+    const deadline = Date.now() + s.waitMs;
     while (!existsSync(path)) {
       if (s.exitCode !== null && s.exitCode !== 0) {
         throw new HttpError(500, "CONVERSION_FAILED", `Converting this file failed: ${s.stderrTail.trim().split("\n").at(-1) ?? "unknown error"}`);
@@ -146,6 +150,11 @@ export class TranscodeManager {
     // Give the OS a moment to release file handles (Windows), then delete.
     await new Promise((r) => setTimeout(r, 100));
     await rm(s.dir, { recursive: true, force: true }).catch(() => {});
+  }
+
+  /** Stops every session of a file (or preview), e.g. when the preview ends. */
+  async destroyFor(mediaFileId: string): Promise<void> {
+    await Promise.all([...this.sessions.values()].filter((s) => s.mediaFileId === mediaFileId).map((s) => this.destroy(s.id)));
   }
 
   private async reap(): Promise<void> {

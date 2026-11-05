@@ -7,6 +7,7 @@ import { LibraryItemPage } from "./pages/LibraryItemPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PlayerPage } from "./pages/PlayerPage";
+import { PreviewPage } from "./pages/PreviewPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -31,6 +32,7 @@ export const router = createBrowserRouter([
           { path: "/library", element: <LibraryPage /> },
           { path: "/library/:id", element: <LibraryItemPage /> },
           { path: "/watch/:fileId", element: <PlayerPage /> },
+          { path: "/preview/:id", element: <PreviewPage /> },
           { path: "/downloads", element: <DownloadsPage /> },
           { path: "/settings", element: <SettingsPage /> },
         ],

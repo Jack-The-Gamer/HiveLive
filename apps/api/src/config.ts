@@ -14,6 +14,12 @@ const envSchema = z.object({
   /** Set when the API sits behind a reverse proxy (Docker setup), so client IPs come from X-Forwarded-For. */
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   MAX_TRANSCODES: z.coerce.number().int().min(1).max(32).default(3),
+  /** Preview streams (torrents watched while downloading) allowed at once. */
+  MAX_PREVIEWS: z.coerce.number().int().min(1).max(16).default(2),
+  /** Port for incoming peer connections while previewing; 0 picks a free one each start. */
+  PREVIEW_TORRENT_PORT: z.coerce.number().int().min(0).max(65535).default(0),
+  /** "magnet-peers" turns off DHT/trackers (tests and the mock seeder). */
+  PREVIEW_DISCOVERY: z.enum(["public", "magnet-peers"]).default("public"),
   HIVELIVE_MASTER_KEY: z
     .string({ error: "HIVELIVE_MASTER_KEY is required" })
     .refine((v) => Buffer.from(v, "base64").length === 32, "HIVELIVE_MASTER_KEY must be 32 bytes, base64-encoded"),
@@ -39,6 +45,7 @@ export interface Config {
   imageCacheDir: string;
   /** How many FFmpeg conversions may run at once (they're CPU-heavy). */
   maxTranscodes: number;
+  preview: { maxSessions: number; port: number; discovery: "public" | "magnet-peers" };
   /** Hosts the image cache may fetch from. */
   imageHosts: string[];
   /** Provider endpoints (overridable to point at mocks). */
@@ -67,6 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cacheRoot: resolveDataPath(env.CACHE_ROOT || "./data/cache"),
     imageCacheDir: join(resolveDataPath(env.CACHE_ROOT || "./data/cache"), "images"),
     maxTranscodes: e.MAX_TRANSCODES,
+    preview: { maxSessions: e.MAX_PREVIEWS, port: e.PREVIEW_TORRENT_PORT, discovery: e.PREVIEW_DISCOVERY },
     imageHosts: allowedImageHosts(env),
     providers: providerUrls(env),
   };

@@ -4,19 +4,24 @@
     {
       "name": "hivelive-dev",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev"],
+      "runtimeArgs": [
+        "dev"
+      ],
       "port": 5173
     },
     {
       "name": "hivelive-dev-mocks",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev"],
+      "runtimeArgs": [
+        "dev"
+      ],
       "port": 5173,
       "env": {
         "TMDB_API_URL": "http://127.0.0.1:8095/3",
         "TMDB_IMAGE_URL": "http://127.0.0.1:8095/t/p",
         "ANILIST_API_URL": "http://127.0.0.1:8095/graphql",
-        "OPENSUBTITLES_API_URL": "http://127.0.0.1:8095/opensubtitles/api/v1"
+        "OPENSUBTITLES_API_URL": "http://127.0.0.1:8095/opensubtitles/api/v1",
+        "PREVIEW_DISCOVERY": "magnet-peers"
       }
     }
   ]

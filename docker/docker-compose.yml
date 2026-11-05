@@ -23,6 +23,9 @@ x-server: &server
     TRUST_PROXY: "true"
     # Login cookies are marked Secure only when you serve HiveLive over HTTPS.
     SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    # Streaming while downloading (Settings → Streaming): streams at once, and the port for incoming peers.
+    MAX_PREVIEWS: ${MAX_PREVIEWS:-2}
+    PREVIEW_TORRENT_PORT: ${PREVIEW_TORRENT_PORT:-0}
     TZ: ${TZ:-UTC}
   volumes:
     # One folder for both media/ and downloads/: hardlinks only work within a single mount.
@@ -63,6 +66,10 @@ services:
   api:
     <<: *server
     command: ["sh", "/app/docker/start-api.sh"]
+    # Optional: accept incoming peers while streaming. Set PREVIEW_TORRENT_PORT=6890 in docker/.env too.
+    # ports:
+    #   - "6890:6890"
+    #   - "6890:6890/udp"
 
   worker:
     <<: *server

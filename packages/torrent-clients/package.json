@@ -4,14 +4,17 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./preview": "./src/preview/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
-    "@hivelive/shared": "workspace:*"
+    "@hivelive/shared": "workspace:*",
+    "parse-torrent": "^11.0.24",
+    "webtorrent": "^3.0.21"
   },
   "devDependencies": {
     "vitest": "^3.2.4"

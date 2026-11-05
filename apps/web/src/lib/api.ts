@@ -21,6 +21,9 @@ import {
   type MetadataProvider,
   type MetadataSettingsView,
   type PlaybackInfo,
+  type PreviewSettingsView,
+  type PreviewSupport,
+  type PreviewView,
   type PublicUser,
   type SearchResponse,
   type SetupRequest,
@@ -123,6 +126,27 @@ export const api = {
     stop: (sessionId: string) => {
       void fetch(`${API_PREFIX}/stream/sessions/${sessionId}`, { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
     },
+  },
+
+  /** Watching a search result while it downloads (preview streaming). */
+  previews: {
+    support: () => request<PreviewSupport>("GET", "/stream/preview/support"),
+    start: (resultId: string) => request<PreviewView>("POST", "/stream/preview", { resultId }),
+    get: (id: string, caps: BrowserCaps) => request<PreviewView>("GET", `/stream/preview/${id}?${capsToQuery(caps)}`),
+    selectFile: (id: string, fileIndex: number) => request<PreviewView>("PUT", `/stream/preview/${id}/file`, { fileIndex }),
+    createSession: (id: string, caps: BrowserCaps, opts: { startSecs: number; audioIndex: number | null }) =>
+      request<StreamSessionView>("POST", `/stream/preview/${id}/sessions`, {
+        ...Object.fromEntries(new URLSearchParams(capsToQuery(caps))),
+        startSecs: opts.startSecs,
+        ...(opts.audioIndex !== null ? { audioIndex: opts.audioIndex } : {}),
+      }),
+    keep: (id: string) => request<PreviewView>("POST", `/stream/preview/${id}/keep`),
+    /** Fire-and-forget: survives the page being closed. */
+    stop: (id: string) => {
+      void fetch(`${API_PREFIX}/stream/preview/${id}`, { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
+    },
+    settings: () => request<PreviewSettingsView>("GET", "/settings/preview"),
+    saveSettings: (enabled: boolean) => request<PreviewSettingsView>("PUT", "/settings/preview", { enabled }),
   },
 
   /** URL for <track src>: the subtitle as WebVTT, shifted by offsetMs. */

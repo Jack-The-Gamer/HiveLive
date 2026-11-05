@@ -19,7 +19,7 @@ import type {
 import { downloadClientInputSchema } from "@hivelive/shared";
 import type { z } from "zod";
 import { HttpError } from "../lib/errors.js";
-import type { IndexerService } from "./indexer-service.js";
+import type { IndexerService, StoredResult } from "./indexer-service.js";
 
 type ClientInput = z.output<typeof downloadClientInputSchema>;
 
@@ -153,9 +153,14 @@ export class DownloadService {
   }
 
   async add(userId: string, resultId: string): Promise<DownloadView> {
-    const { prisma, secrets, indexers } = this.deps;
-    const result = await indexers.getStoredResult(resultId);
+    const result = await this.deps.indexers.getStoredResult(resultId);
     if (!result) throw new HttpError(410, "RESULT_EXPIRED", "This search result has expired. Search again.");
+    return this.addResult(userId, result);
+  }
+
+  /** Sends a search result to the download client (also used by "Add to library" from a preview). */
+  async addResult(userId: string, result: StoredResult): Promise<DownloadView> {
+    const { prisma, secrets } = this.deps;
 
     const source = result.magnetUri ?? result.downloadUrl;
     if (!source) throw new HttpError(422, "NO_SOURCE", "This result has no magnet or torrent link");

@@ -14,6 +14,9 @@
 - Mocks for tests and dev: `scripts/mock-indexer.mjs`, `scripts/mock-qbittorrent.mjs`, `scripts/mock-metadata.mjs` (importable from tests; types in the `.d.mts`). `.claude/launch.json` has a `hivelive-dev-mocks` entry pointing the app at the metadata mock.
 - Never type real API keys (e.g. the user's TMDB key) into the app; the user enters those. The mock key in `mock-metadata.mjs` is fine for testing.
 - Playback: `@hivelive/media` wraps FFmpeg (probe, HLS, subtitle extraction). `decidePlayback` in `@hivelive/shared` picks direct/remux/transcode from the probe and browser caps; the API's `TranscodeManager` runs one FFmpeg per user+file. Player time is absolute: `session.startSecs + video.currentTime`; subtitle tracks are shifted by the session start.
+- Streaming while downloading: `PreviewEngine` (`@hivelive/torrent-clients/preview`, WebTorrent, loaded lazily) runs in the API; `PreviewService` owns sessions and serves FFmpeg through the engine's 127.0.0.1 URL. Tests and `pnpm mock:seeder` use `PREVIEW_DISCOVERY=magnet-peers` (x.pe peers in the magnet, TCP only).
+- The API's dev script is `node --watch --import tsx`, not `tsx watch`: under `tsx watch` started by the app's launcher, importing webtorrent hangs the process.
+- On Windows, stopping a background task leaves its Node child running (e.g. a mock still holding its port). Find it by command line and stop it.
 - Provider images must go through `cachedImageUrl()` (API image cache), never straight to the browser.
 - Realtime: publish `ServerEvent`s with `publishEvent` (`@hivelive/shared/node`); the API relays them over Socket.IO.
 - New dependencies that run install scripts must be added to `onlyBuiltDependencies` in `pnpm-workspace.yaml`.

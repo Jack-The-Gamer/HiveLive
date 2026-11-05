@@ -1,10 +1,14 @@
 // A fake Torznab indexer for local development, so Search can be tried without Jackett/Prowlarr.
 // Lists public-domain and Creative Commons films only. Info hashes are made up; nothing downloads.
+// While `pnpm mock:seeder` runs, it also lists what that's seeding (search "seeded"), which really streams.
 //
 //   pnpm mock:indexer
 //   Settings → Add indexer → Type "Torznab (generic)", URL http://127.0.0.1:9118/api, API key "dev-mock-key"
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.MOCK_INDEXER_PORT ?? 9118);
 const API_KEY = "dev-mock-key";
@@ -45,6 +49,26 @@ const items = titles.map(([title, cat, gb, seeders, ageDays]) => {
   };
 });
 
+/** What `pnpm mock:seeder` is sharing, as indexer items with real, streamable magnets. */
+function seededItems() {
+  const list = join(dirname(fileURLToPath(import.meta.url)), "..", "data", "mock-seeder.json");
+  if (!existsSync(list)) return [];
+  try {
+    return JSON.parse(readFileSync(list, "utf8")).map((s) => ({
+      title: s.title,
+      cat: 2000,
+      size: s.size,
+      seeders: 1,
+      peers: 1,
+      infoHash: s.infoHash,
+      magnet: s.magnet,
+      pubDate: new Date().toUTCString(),
+    }));
+  } catch {
+    return [];
+  }
+}
+
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 function feed(results) {
@@ -53,7 +77,7 @@ function feed(results) {
       (i) => `<item>
   <title>${esc(i.title)}</title>
   <guid>mock-${i.infoHash}</guid>
-  <link>magnet:?xt=urn:btih:${i.infoHash}&amp;dn=${encodeURIComponent(i.title)}</link>
+  <link>${esc(i.magnet ?? `magnet:?xt=urn:btih:${i.infoHash}&dn=${encodeURIComponent(i.title)}`)}</link>
   <pubDate>${i.pubDate}</pubDate>
   <torznab:attr name="category" value="${i.cat}" />
   <torznab:attr name="size" value="${i.size}" />
@@ -86,7 +110,7 @@ createServer((req, res) => {
 
   const words = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const cats = (url.searchParams.get("cat") ?? "").split(",").filter(Boolean).map(Number);
-  const results = items.filter(
+  const results = [...seededItems(), ...items].filter(
     (i) =>
       words.every((w) => i.title.toLowerCase().includes(w)) &&
       (cats.length === 0 || cats.some((c) => Math.floor(i.cat / 1000) === Math.floor(c / 1000))),
