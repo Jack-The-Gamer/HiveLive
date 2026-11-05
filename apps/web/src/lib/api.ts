@@ -21,6 +21,8 @@ import {
   type MetadataProvider,
   type MetadataSettingsView,
   type PlaybackInfo,
+  type ContinueWatchingEntry,
+  type ProgressInput,
   type PreviewSettingsView,
   type PreviewSupport,
   type PreviewView,
@@ -103,6 +105,25 @@ export const api = {
     applyMatch: (id: string, provider: MetadataProvider, externalId: string) =>
       request<LibraryItemDetail>("POST", `/library/${id}/match`, { provider, externalId }),
     refreshMetadata: (id: string) => request<{ queued: true }>("POST", `/library/${id}/refresh`),
+  },
+
+  /** Your watch progress, watched marks and favorites. */
+  watch: {
+    /** Fire-and-forget with keepalive, so the last save survives closing the tab. */
+    saveProgress: (fileId: string, input: ProgressInput) =>
+      fetch(`${API_PREFIX}/watch/files/${fileId}/progress`, {
+        method: "PUT",
+        credentials: "same-origin",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      }).catch(() => undefined),
+    setItemWatched: (id: string, watched: boolean) => request<void>("PUT", `/watch/items/${id}/watched`, { watched }),
+    setSeasonWatched: (id: string, season: number, watched: boolean) =>
+      request<void>("PUT", `/watch/items/${id}/seasons/${season}/watched`, { watched }),
+    setEpisodeWatched: (id: string, watched: boolean) => request<void>("PUT", `/watch/episodes/${id}/watched`, { watched }),
+    continueWatching: () => request<ContinueWatchingEntry[]>("GET", "/watch/continue-watching"),
+    setFavorite: (id: string, favorite: boolean) => request<void>(favorite ? "PUT" : "DELETE", `/watch/favorites/${id}`),
   },
 
   metadataSettings: {

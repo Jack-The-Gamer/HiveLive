@@ -16,7 +16,8 @@ function readCookie(header: string | undefined, name: string): string | undefine
 
 /**
  * Socket.IO at /socket.io. Only signed-in browsers can connect (same session cookie as the REST API).
- * Events published on Redis by the API or worker are relayed to every connected browser.
+ * Events published on Redis by the API or worker are relayed to every connected browser, except ones with a
+ * userId (your watch progress, notifications), which only reach that user's tabs and devices.
  */
 export async function attachRealtime(app: FastifyInstance, deps: { redis: Redis; sessions: SessionStore }) {
   const io = new Server(app.server, { path: "/socket.io", serveClient: false });
@@ -28,13 +29,16 @@ export async function attachRealtime(app: FastifyInstance, deps: { redis: Redis;
     socket.data.userId = session.userId;
     next();
   });
+  // A room per user, for events only they should get.
+  io.on("connection", (socket) => void socket.join(`user:${socket.data.userId as string}`));
 
   const subscriber = deps.redis.duplicate();
   await subscriber.subscribe(EVENTS_CHANNEL);
   subscriber.on("message", (_channel, message) => {
     try {
       const event = JSON.parse(message) as ServerEvent;
-      io.emit(event.type, event);
+      if ("userId" in event) io.to(`user:${event.userId}`).emit(event.type, event);
+      else io.emit(event.type, event);
     } catch (err) {
       app.log.warn({ err }, "dropped malformed realtime event");
     }

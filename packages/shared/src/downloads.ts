@@ -1,3 +1,4 @@
+import type { WatchUpdatedEvent } from "./tracking.js";
 import { z } from "zod";
 
 export const DOWNLOAD_STATUSES = [
@@ -93,4 +94,6 @@ export type ServerEvent =
   | { type: "download:updated"; download: DownloadView }
   | { type: "download:removed"; id: string }
   /** A library item's metadata changed (e.g. a lookup finished). */
-  | { type: "library:updated"; libraryItemId: string };
+  | { type: "library:updated"; libraryItemId: string }
+  /** Only delivered to that user's browsers. */
+  | WatchUpdatedEvent;

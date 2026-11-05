@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CastMember, MatchStatus, MetadataProvider } from "./metadata.js";
 import type { AudioTrackView, PlaybackDecision, PlaybackSupport } from "./playback.js";
 import type { SubtitleTrackView } from "./subtitles.js";
+import { WATCH_STATUSES, type ItemWatchState, type NextUpView, type ProgressView } from "./tracking.js";
 
 export const MEDIA_TYPES = ["MOVIE", "TV", "ANIME"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
@@ -15,6 +16,12 @@ export const libraryQuerySchema = z.object({
   type: z.enum(MEDIA_TYPES).optional(),
   q: z.string().trim().max(200).optional(),
   sort: z.enum(LIBRARY_SORTS).default("added"),
+  /** Your watch state for the title. */
+  status: z.enum(WATCH_STATUSES).optional(),
+  favorites: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
 });
 export type LibraryQuery = z.input<typeof libraryQuerySchema>;
 
@@ -64,6 +71,8 @@ export interface EpisodeView {
   airDate: string | null;
   stillUrl: string | null;
   file: MediaFileView | null;
+  /** Your progress on this episode. */
+  progress: ProgressView | null;
 }
 
 export interface SeasonView {
@@ -85,6 +94,8 @@ export interface LibraryItemSummary {
   resolutions: string[];
   rating: number | null;
   matchStatus: MatchStatus;
+  /** Your watch state and favorite (per user). */
+  watch: ItemWatchState;
 }
 
 export interface LibraryItemDetail extends LibraryItemSummary {
@@ -102,6 +113,10 @@ export interface LibraryItemDetail extends LibraryItemSummary {
   /** Files attached directly to the item (movies). */
   files: MediaFileView[];
   seasons: SeasonView[];
+  /** Movies: your progress. */
+  progress: ProgressView | null;
+  /** TV/anime: the episode to play next. */
+  nextUp: NextUpView | null;
 }
 
 /** What the player page needs to know about one file. */
@@ -123,4 +138,8 @@ export interface PlaybackInfo {
   /** How this browser should play it; only present when the player sent its capabilities. */
   decision: PlaybackDecision | null;
   support: PlaybackSupport;
+  /** Where you left off (offered as "Resume"). */
+  resume: ProgressView | null;
+  /** The next episode, for "Up next" at the end. */
+  next: { fileId: string; seasonNumber: number; episodeNumber: number; title: string | null } | null;
 }

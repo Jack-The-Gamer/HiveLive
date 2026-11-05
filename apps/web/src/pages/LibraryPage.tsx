@@ -1,12 +1,47 @@
-import { Search } from "lucide-react";
+import { CircleCheck, Heart, Search } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { LIBRARY_SORTS, MEDIA_TYPES, MEDIA_TYPE_LABELS, type LibrarySort, type MediaType } from "@hivelive/shared";
+import { LIBRARY_SORTS, MEDIA_TYPES, MEDIA_TYPE_LABELS, WATCH_STATUSES, type LibraryItemSummary, type LibrarySort, type MediaType, type WatchStatus } from "@hivelive/shared";
 import { Poster } from "../components/library/Poster";
 import { Badge, FormAlert } from "../components/ui";
 import { useLibrary, useLibraryRealtime } from "../hooks/useLibrary";
 
 const SORT_LABELS: Record<LibrarySort, string> = { added: "Recently added", title: "Title", year: "Release year" };
+const STATUS_LABELS: Record<WatchStatus, string> = { unwatched: "Unwatched", "in-progress": "In progress", watched: "Watched" };
+
+/** Your watch state on a poster: favorite, watched, episodes left, and a progress bar. */
+function WatchBadges({ item }: { item: LibraryItemSummary }) {
+  const { watch } = item;
+  return (
+    <>
+      <div className="absolute top-2 right-2 flex gap-1">
+        {watch.favorite && (
+          <span className="rounded-full bg-black/60 p-1" title="Favorite">
+            <Heart className="size-3.5 fill-rose-400 text-rose-400" aria-label="Favorite" />
+          </span>
+        )}
+        {watch.status === "watched" ? (
+          <span className="rounded-full bg-black/60 p-1" title="Watched">
+            <CircleCheck className="size-3.5 text-emerald-400" aria-label="Watched" />
+          </span>
+        ) : (
+          item.type !== "MOVIE" &&
+          watch.status === "in-progress" &&
+          watch.unwatchedEpisodes > 0 && (
+            <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-950" title="Episodes you haven't watched">
+              {watch.unwatchedEpisodes} left
+            </span>
+          )
+        )}
+      </div>
+      {watch.status === "in-progress" && watch.progress !== null && (
+        <div className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-black/50">
+          <div className="h-full bg-amber-400" style={{ width: `${Math.max(3, watch.progress * 100)}%` }} />
+        </div>
+      )}
+    </>
+  );
+}
 
 const pill = (active: boolean) =>
   `rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -18,8 +53,10 @@ export function LibraryPage() {
   const [params, setParams] = useSearchParams();
   const type = MEDIA_TYPES.find((t) => t === params.get("type"));
   const sort = LIBRARY_SORTS.find((s) => s === params.get("sort")) ?? "added";
+  const status = WATCH_STATUSES.find((s) => s === params.get("status"));
+  const favorites = params.get("favorites") === "true";
   const [q, setQ] = useState("");
-  const { data: items, isPending, error } = useLibrary({ type, sort, q });
+  const { data: items, isPending, error } = useLibrary({ type, sort, q, status, favorites });
 
   const set = (key: string, value: string | undefined) => {
     const next = new URLSearchParams(params);
@@ -43,6 +80,14 @@ export function LibraryPage() {
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-pressed={favorites}
+          className={`${pill(favorites)} inline-flex items-center gap-1.5`}
+          onClick={() => set("favorites", favorites ? undefined : "true")}
+        >
+          <Heart className={`size-3.5 ${favorites ? "fill-current" : ""}`} aria-hidden="true" /> Favorites
+        </button>
         <div className="relative sm:ml-auto sm:w-56">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-zinc-500" aria-hidden="true" />
           <input
@@ -54,6 +99,21 @@ export function LibraryPage() {
             className="w-full rounded-lg border border-zinc-700 bg-zinc-900 py-1.5 pr-2 pl-8 text-sm focus:border-amber-400 focus:outline-none"
           />
         </div>
+        <label className="flex items-center gap-2 text-sm text-zinc-400">
+          Show
+          <select
+            value={status ?? ""}
+            onChange={(e) => set("status", e.target.value || undefined)}
+            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-zinc-200 focus:border-amber-400 focus:outline-none"
+          >
+            <option value="">Everything</option>
+            {WATCH_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="flex items-center gap-2 text-sm text-zinc-400">
           Sort
           <select
@@ -75,7 +135,7 @@ export function LibraryPage() {
 
       {items?.length === 0 && (
         <div className="rounded-xl border border-dashed border-zinc-800 p-10 text-center text-zinc-400">
-          {type || q ? (
+          {type || q || status || favorites ? (
             "Nothing matches."
           ) : (
             <>
@@ -100,6 +160,7 @@ export function LibraryPage() {
                     posterUrl={item.posterUrl}
                     className="w-full ring-amber-400 transition group-hover:brightness-110 group-focus-visible:ring-2"
                   />
+                  <WatchBadges item={item} />
                   {item.matchStatus === "NEEDS_REVIEW" && (
                     <span className="absolute top-2 left-2 rounded bg-amber-400 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-950">
                       Check match

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { DiscoverItem } from "@hivelive/shared";
+import { ContinueWatchingRow } from "../components/discover/ContinueWatchingRow";
 import { HeroCarousel } from "../components/discover/HeroCarousel";
 import { MediaRow } from "../components/discover/MediaRow";
 import { QuickLook } from "../components/discover/QuickLook";
@@ -30,6 +31,8 @@ export function DiscoverPage() {
       ) : (
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Discover</h1>
       )}
+
+      <ContinueWatchingRow />
 
       {needsKey && (
         <div className="rounded-xl border border-dashed border-zinc-800 p-5 text-sm text-zinc-400">

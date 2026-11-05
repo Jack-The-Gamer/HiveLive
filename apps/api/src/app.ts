@@ -30,6 +30,8 @@ import { TranscodeManager } from "./services/transcode-manager.js";
 import { playbackRoutes } from "./routes/playback.js";
 import { previewRoutes, previewSettingsRoutes } from "./routes/preview.js";
 import { PreviewService } from "./services/preview-service.js";
+import { TrackingService } from "./services/tracking-service.js";
+import { watchRoutes } from "./routes/watch.js";
 import { PreviewEngine } from "@hivelive/torrent-clients/preview";
 import { join } from "node:path";
 import { LibraryService } from "./services/library-service.js";
@@ -60,6 +62,7 @@ export interface RouteDeps extends AppDeps {
   playback: PlaybackService;
   transcodes: TranscodeManager;
   previews: PreviewService;
+  tracking: TrackingService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -134,7 +137,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   // Before the transcodes close (hooks run in reverse order of registration).
   app.addHook("onClose", () => previews.shutdown());
-  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback });
+  const tracking = new TrackingService({ prisma: deps.prisma, redis: deps.redis });
+  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback, tracking });
   const enrichQueue = new Queue<EnrichJobData>(QUEUES.enrichMetadata, { connection: deps.redis });
   app.addHook("onClose", () => enrichQueue.close());
   const metadata = new MetadataService({
@@ -159,6 +163,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     playback,
     transcodes,
     previews,
+    tracking,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -178,6 +183,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(metadataSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/metadata` });
   await app.register(imageRoutes, { ...routeDeps, prefix: `${API_PREFIX}/images` });
   await app.register(discoverRoutes, { ...routeDeps, prefix: `${API_PREFIX}/discover` });
+  await app.register(watchRoutes, { ...routeDeps, prefix: `${API_PREFIX}/watch` });
 
   await attachRealtime(app, { redis: deps.redis, sessions });
 

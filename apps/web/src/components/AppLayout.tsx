@@ -2,6 +2,7 @@ import { Compass, Download, Library, LogOut, Search, Settings, type LucideIcon }
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useCurrentUser, useLogout } from "../hooks/useAuth";
 import { useRealtimeSync } from "../hooks/useDownloads";
+import { useWatchRealtime } from "../hooks/useWatch";
 import { Logo } from "./Logo";
 
 export const NAV_ITEMS: Array<{ to: string; label: string; icon: LucideIcon }> = [
@@ -20,6 +21,7 @@ function navClass({ isActive }: { isActive: boolean }) {
 
 export function AppLayout() {
   useRealtimeSync();
+  useWatchRealtime();
   const { data: user } = useCurrentUser();
   const logout = useLogout();
   const navigate = useNavigate();

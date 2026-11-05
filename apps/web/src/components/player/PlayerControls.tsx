@@ -22,6 +22,7 @@ interface Props {
   /** Downloaded parts of the file ([start, end] fractions), while previewing a torrent. */
   downloaded?: Array<[number, number]>;
   badge?: ReactNode;
+  overlay?: ReactNode;
   children: ReactNode;
 }
 
@@ -29,7 +30,7 @@ interface Props {
  * Custom player controls (blueprint §16): the same on every browser and for direct or converted streams.
  * The seek bar shows buffered ranges and, while converting, how far FFmpeg has got.
  */
-export function PlayerControls({ videoRef, offset, duration, converting, busy, status, onSeek, downloaded, badge, children }: Props) {
+export function PlayerControls({ videoRef, offset, duration, converting, busy, status, onSeek, downloaded, badge, overlay, children }: Props) {
   const wrapper = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(true);
   const [time, setTime] = useState(0); // relative to the video element
@@ -192,6 +193,8 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
       <div className="absolute inset-0" onClick={togglePlay} onDoubleClick={toggleFullscreen}>
         {children}
       </div>
+
+      {overlay && <div className="absolute right-3 bottom-20 z-10 sm:right-5">{overlay}</div>}
 
       {(busy || waiting) && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

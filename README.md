@@ -19,7 +19,9 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
 - **Phase 3 is complete:**
   - play anything, with FFmpeg converting what the browser can't play, audio track switching, and subtitles extracted from MKV files
   - streaming while downloading: watch a search result straight from the swarm, then **Add to library** (off until an admin turns it on)
-- **Next, Phase 4:** watch progress and Continue Watching, favorites, and new-episode tracking.
+- **Phase 4, in progress:**
+  - done: resume where you left off, Continue Watching, watched marks, Up next between episodes, and favorites
+  - next: following shows with new-episode notifications, then recommendations
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source.
 
@@ -223,12 +225,24 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
   - incoming peer connections use `PREVIEW_TORRENT_PORT` (default: a random port)
   - subtitles aren't available while streaming: add it to the library first
 
+### Watching
+
+Everything here is per user: each person in the household has their own progress and favorites.
+
+- **Resume:** the player saves your position every 10 seconds, when you pause and when you leave. Opening the video again picks up there, with a **Start over** link. Titles offer **Resume from 12:34** and **Play from start**.
+- **Watched:** passing 90% of a video marks it watched. You can also mark a movie, an episode, a season or a whole show watched or unwatched from its page. Marking a show watched skips episodes that haven't aired yet.
+- **Next up:** a show's page highlights the episode to watch next and its main button plays it. At the end of an episode, **Up next** plays the following one after 10 seconds unless you cancel.
+- **Continue Watching:** the top row on Discover has movies you're part-way through and the next episode of shows you're watching (the last 90 days).
+- **Favorites:** the heart on a title's page. The Library has a **Favorites** filter and a **Show** filter (Unwatched / In progress / Watched). Posters show a progress bar, a watched tick, and how many episodes are left.
+- **Other devices:** your progress reaches your other open tabs and devices right away, over the same live connection as downloads.
+- Streams while downloading aren't tracked until the video is in the library.
+
 ### Discover
 
 - **Layout:** a hero carousel of trending titles, then rows for Recently added (from your library), Trending movies, Trending TV and Trending anime.
 - **Data:** trending lists come from TMDB and AniList and are cached for an hour. Movie and TV rows need the TMDB key; the anime row always works.
 - **Clicking a title:** it opens a quick look. Titles you already have link to the Library, and anything else offers **Find downloads**, which opens Search with the title filled in. Movies include the year; anime use the romaji title, which is how releases are usually named.
-- **Not yet:** "Because you watched…" and genre-based rows (blueprint §10) need watch history, which arrives with tracking in Phase 4.
+- **Not yet:** "Because you watched…" and genre-based rows (blueprint §10) come later in Phase 4.
 
 ### How downloads flow
 
@@ -284,5 +298,6 @@ docs/        Concept, blueprint, and addenda
 - The Docker stack keeps media and downloads in one `/data` mount (blueprint: separate `media` and `downloads` volumes), because hardlinks don't work across mounts.
 - The WebTorrent engine runs inside the API process (blueprint: in the worker), so its streams can be served without a hop between processes. The player polls the stream's status every 2 seconds instead of subscribing over Socket.IO.
 - "Add to library" downloads the torrent again with qBittorrent rather than reusing the streamed pieces, since qBittorrent may run on another machine or in another container. Streaming carries on while it downloads.
+- Watch progress is saved per media file (`PUT /api/v1/watch/files/:fileId/progress`), since that's what the player knows; the server works out whether it's a movie or an episode. Favorites are `PUT`/`DELETE /api/v1/watch/favorites/:id` (blueprint: `POST`/`DELETE /favorites/:id`).
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.

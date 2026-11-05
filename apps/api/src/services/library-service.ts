@@ -1,14 +1,16 @@
 import { readdir, rmdir, unlink } from "node:fs/promises";
 import { basename, dirname, relative } from "node:path";
 import type { LibraryItem, MediaFile, Prisma, PrismaClient } from "@hivelive/db";
+import type { z } from "zod";
 import {
+  libraryQuerySchema,
   playabilityOf,
   type BrowserCaps,
   type CastMember,
   type MetadataProvider,
   type LibraryItemDetail,
   type LibraryItemSummary,
-  type LibraryQuery,
+  type ItemWatchState,
   type MediaFileView,
   type PlaybackInfo,
 } from "@hivelive/shared";
@@ -17,6 +19,9 @@ import type { SubtitleService } from "@hivelive/metadata-adapters";
 import { HttpError } from "../lib/errors.js";
 import { cachedImageUrl } from "./image-cache.js";
 import type { PlaybackService } from "./playback-service.js";
+import type { TrackingService } from "./tracking-service.js";
+
+const NO_WATCH_STATE: ItemWatchState = { status: "unwatched", progress: null, unwatchedEpisodes: 0, favorite: false };
 
 type SummaryRow = LibraryItem & {
   files: Pick<MediaFile, "sizeBytes" | "resolution" | "episodeId">[];
@@ -33,7 +38,13 @@ const withSubtitleLanguages = { subtitles: { select: { language: true } } } as c
 
 export class LibraryService {
   constructor(
-    private readonly deps: { prisma: PrismaClient; mediaRoot: string; subtitles: SubtitleService; playback: PlaybackService },
+    private readonly deps: {
+      prisma: PrismaClient;
+      mediaRoot: string;
+      subtitles: SubtitleService;
+      playback: PlaybackService;
+      tracking: TrackingService;
+    },
   ) {}
 
   fileView(f: MediaFile & { subtitles?: { language: string }[] }): MediaFileView {
@@ -49,7 +60,7 @@ export class LibraryService {
     };
   }
 
-  private summary(item: SummaryRow): LibraryItemSummary {
+  private summary(item: SummaryRow, watch: ItemWatchState = NO_WATCH_STATE): LibraryItemSummary {
     return {
       id: item.id,
       type: item.type,
@@ -64,10 +75,11 @@ export class LibraryService {
       resolutions: [...new Set(item.files.flatMap((f) => (f.resolution ? [f.resolution] : [])))].sort().reverse(),
       rating: item.rating,
       matchStatus: item.matchStatus,
+      watch,
     };
   }
 
-  async list(query: LibraryQuery & { sort: "added" | "title" | "year" }): Promise<LibraryItemSummary[]> {
+  async list(userId: string, query: z.output<typeof libraryQuerySchema>): Promise<LibraryItemSummary[]> {
     const orderBy: Prisma.LibraryItemOrderByWithRelationInput[] =
       query.sort === "title"
         ? [{ title: "asc" }]
@@ -77,6 +89,7 @@ export class LibraryService {
     const items = await this.deps.prisma.libraryItem.findMany({
       where: {
         type: query.type,
+        favorites: query.favorites ? { some: { userId } } : undefined,
         title: query.q ? { contains: query.q, mode: "insensitive" } : undefined,
         // Only titles whose files actually landed show up (blueprint §15).
         files: { some: {} },
@@ -85,10 +98,13 @@ export class LibraryService {
       include: summaryInclude,
       take: 1000,
     });
-    return items.map((i) => this.summary(i));
+    const states = await this.deps.tracking.states(userId, items);
+    return items
+      .map((i) => this.summary(i, states.get(i.id)))
+      .filter((s) => !query.status || s.watch.status === query.status);
   }
 
-  async detail(id: string): Promise<LibraryItemDetail> {
+  async detail(id: string, userId: string): Promise<LibraryItemDetail> {
     const item = await this.deps.prisma.libraryItem.findUnique({
       where: { id },
       include: {
@@ -117,9 +133,17 @@ export class LibraryService {
           ? `https://anilist.co/anime/${item.anilistId}`
           : null;
     const cast = Array.isArray(item.cast) ? (item.cast as unknown as CastMember[]) : [];
+    const { tracking } = this.deps;
+    const episodeIds = item.seasons.flatMap((s) => s.episodes.map((e) => e.id));
+    const [states, episodeProgress, progress, nextUp] = await Promise.all([
+      tracking.states(userId, [item]),
+      tracking.episodeProgress(userId, episodeIds),
+      item.type === "MOVIE" ? tracking.movieProgress(userId, id) : null,
+      item.type === "MOVIE" ? null : tracking.nextUp(userId, id),
+    ]);
 
     return {
-      ...this.summary({ ...item, files: allFiles }),
+      ...this.summary({ ...item, files: allFiles }, states.get(id)),
       overview: item.overview,
       originalTitle: item.originalTitle,
       tagline: item.tagline,
@@ -141,8 +165,11 @@ export class LibraryService {
           airDate: e.airDate?.toISOString() ?? null,
           stillUrl: cachedImageUrl(e.stillUrl),
           file: e.file ? this.fileView(e.file) : null,
+          progress: episodeProgress.get(e.id) ?? null,
         })),
       })),
+      progress,
+      nextUp,
     };
   }
 
@@ -157,7 +184,7 @@ export class LibraryService {
   }
 
   /** Everything the player needs. With the browser's capabilities, also how it should play the file. */
-  async playback(id: string, caps?: BrowserCaps): Promise<PlaybackInfo> {
+  async playback(id: string, userId: string, caps?: BrowserCaps): Promise<PlaybackInfo> {
     const file = await this.servableFile(id);
     const full = await this.deps.prisma.mediaFile.findUniqueOrThrow({
       where: { id },
@@ -165,10 +192,15 @@ export class LibraryService {
     });
     if (!full.libraryItem) throw new HttpError(404, "NOT_FOUND", "That file isn't attached to a title");
     const probe = await this.deps.playback.probeOf(full);
-    const [subtitles, settings, support] = await Promise.all([
+    const { tracking } = this.deps;
+    const [subtitles, settings, support, resume, next] = await Promise.all([
       this.deps.subtitles.tracks(id),
       this.deps.subtitles.settings(),
       this.deps.playback.support(),
+      full.episodeId
+        ? tracking.episodeProgress(userId, [full.episodeId]).then((m) => m.get(full.episodeId!) ?? null)
+        : tracking.movieProgress(userId, full.libraryItem.id),
+      full.episodeId ? tracking.episodeAfter(full.episodeId) : null,
     ]);
     return {
       file: this.fileView(full),
@@ -182,6 +214,10 @@ export class LibraryService {
       media: this.deps.playback.mediaView(probe),
       decision: caps ? this.deps.playback.decide(full, probe, caps) : null,
       support,
+      resume,
+      next: next?.fileId
+        ? { fileId: next.fileId, seasonNumber: next.seasonNumber, episodeNumber: next.episodeNumber, title: next.title }
+        : null,
     };
   }
 

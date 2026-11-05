@@ -20,6 +20,15 @@ export interface PlayableSource {
   subtitleUrl: ((trackId: string, offsetMs: number) => string) | null;
   /** Data arrives slowly (a torrent): give the converter much longer to produce the first segment. */
   slow?: boolean;
+  /** Where to start (seconds), e.g. a saved resume position. */
+  startAt?: number;
+}
+
+/** Reported every ~10 s while playing, on pause, at the end, and when the player closes. */
+export interface PlaybackProgress {
+  positionSecs: number;
+  durationSecs: number | undefined;
+  ended: boolean;
 }
 
 export interface PlayerStatus {
@@ -31,6 +40,8 @@ export interface PlayerStatus {
 export interface VideoPlayerHandle {
   /** Absolute position in the file, in seconds. */
   currentTime(): number;
+  /** Jump to an absolute position (restarting a conversion there if needed). */
+  seek(absoluteSecs: number): void;
 }
 
 interface Props {
@@ -44,6 +55,9 @@ interface Props {
   downloaded?: Array<[number, number]>;
   /** Extra badge in the control bar (e.g. buffer health while previewing). */
   badge?: ReactNode;
+  onProgress?: (p: PlaybackProgress) => void;
+  /** Shown over the picture, e.g. "Up next". Inside the player, so it stays visible in full screen. */
+  overlay?: ReactNode;
 }
 
 function statusOf(active: Active | null, decision: PlaybackDecision | null): PlayerStatus {
@@ -60,7 +74,7 @@ function statusOf(active: Active | null, decision: PlaybackDecision | null): Pla
  * Time and seeking are always absolute in the file, even when a session started midway.
  */
 export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPlayer(
-  { source, subtitle, subtitleOffsetMs, audioIndex, onError, downloaded, badge },
+  { source, subtitle, subtitleOffsetMs, audioIndex, onError, downloaded, badge, onProgress, overlay },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -77,7 +91,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const canConvert = source.support.conversionAvailable;
 
   const absoluteTime = useCallback(() => offset + (videoRef.current?.currentTime ?? 0), [offset]);
-  useImperativeHandle(ref, () => ({ currentTime: absoluteTime }), [absoluteTime]);
 
   const stopSession = useCallback(() => {
     hlsRef.current?.destroy();
@@ -152,8 +165,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   useEffect(() => {
     started.current = false;
     const d = sourceRef.current.decision;
-    if (d && d.mode !== "direct" && sourceRef.current.support.conversionAvailable) void load("hls", 0, null);
-    else void load("direct", 0, null);
+    const at = sourceRef.current.startAt ?? 0;
+    if (d && d.mode !== "direct" && sourceRef.current.support.conversionAvailable) void load("hls", at, null);
+    else void load("direct", at, null);
     return stopSession;
   }, [source.key]);
 
@@ -186,6 +200,44 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     [audioIndex, load, offset, active],
   );
 
+  useImperativeHandle(ref, () => ({ currentTime: absoluteTime, seek }), [absoluteTime, seek]);
+
+  // Progress reports, for resume and watched state. Refs keep the listeners stable across renders.
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    let lastReport = Date.now();
+    const report = (ended = false) => {
+      const cb = onProgressRef.current;
+      const position = offsetRef.current + v.currentTime;
+      if (!cb || !(position > 0)) return;
+      const duration = sourceRef.current.durationSecs ?? (Number.isFinite(v.duration) ? offsetRef.current + v.duration : undefined);
+      lastReport = Date.now();
+      cb({ positionSecs: ended && duration ? duration : position, durationSecs: duration, ended });
+    };
+    const onTime = () => {
+      if (!v.paused && Date.now() - lastReport >= 10_000) report();
+    };
+    const onPause = () => report();
+    const onEnded = () => report(true);
+    const onHide = () => report();
+    v.addEventListener("timeupdate", onTime);
+    v.addEventListener("pause", onPause);
+    v.addEventListener("ended", onEnded);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      report(); // leaving the player
+      v.removeEventListener("timeupdate", onTime);
+      v.removeEventListener("pause", onPause);
+      v.removeEventListener("ended", onEnded);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [source.key]);
+
   // Direct play failed (unexpected codec, corrupt header...): fall back to converting.
   const onVideoError = () => {
     if (active?.kind === "direct" && canConvert) {
@@ -211,6 +263,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       onSeek={seek}
       downloaded={downloaded}
       badge={badge}
+      overlay={overlay}
     >
       <video
         ref={videoRef}

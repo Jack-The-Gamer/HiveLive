@@ -1,14 +1,22 @@
-import { ArrowLeft, AudioLines, Captions, Minus, Plus, Search } from "lucide-react";
+import { ArrowLeft, AudioLines, Captions, Minus, Plus, RotateCcw, Search } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
-import type { PlaybackInfo, SubtitleTrackView } from "@hivelive/shared";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { isResumable, type PlaybackInfo, type SubtitleTrackView } from "@hivelive/shared";
 import { FindSubtitlesDialog } from "../components/player/FindSubtitlesDialog";
-import { VideoPlayer, type PlayableSource, type VideoPlayerHandle } from "../components/player/VideoPlayer";
+import { UpNext } from "../components/player/UpNext";
+import { VideoPlayer, type PlayableSource, type PlaybackProgress, type VideoPlayerHandle } from "../components/player/VideoPlayer";
 import { FormAlert } from "../components/ui";
 import { usePlayback } from "../hooks/useLibrary";
 import { api } from "../lib/api";
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+function clock(secs: number) {
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = Math.floor(secs % 60);
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
 const OFFSET_STEP_MS = 250;
 const LANG_KEY = "hl.subtitleLanguage";
 
@@ -42,7 +50,7 @@ const SOURCE_LABEL: Record<SubtitleTrackView["source"], string> = {
   manual: "",
 };
 
-function Player({ info }: { info: PlaybackInfo }) {
+function Player({ info, fromStart }: { info: PlaybackInfo; fromStart: boolean }) {
   const { item, episode, file } = info;
   const player = useRef<VideoPlayerHandle>(null);
   const [trackId, setTrackId] = useState<string | null>(() => initialTrack(info));
@@ -53,6 +61,18 @@ function Player({ info }: { info: PlaybackInfo }) {
   const track = info.subtitles.find((t) => t.id === trackId) ?? null;
   const audioTracks = info.media?.audioTracks ?? [];
   const onError = useCallback((m: string | null) => setError(m), []);
+  const navigate = useNavigate();
+  // Picked once: later saves shouldn't move the start point.
+  const [resumedAt, setResumedAt] = useState(() => (!fromStart && isResumable(info.resume) ? info.resume!.positionSecs : 0));
+  const [ended, setEnded] = useState(false);
+  const onProgress = useCallback(
+    (p: PlaybackProgress) => {
+      void api.watch.saveProgress(file.id, { positionSecs: p.positionSecs, durationSecs: p.durationSecs });
+      setEnded(p.ended);
+    },
+    [file.id],
+  );
+  const playNext = useCallback(() => info.next && navigate(`/watch/${info.next.fileId}`), [info.next, navigate]);
   const source = useMemo<PlayableSource>(
     () => ({
       key: file.id,
@@ -62,7 +82,9 @@ function Player({ info }: { info: PlaybackInfo }) {
       durationSecs: info.media?.durationSecs ?? null,
       createSession: (caps, opts) => api.streams.create(file.id, caps, opts),
       subtitleUrl: (trackId, offsetMs) => api.subtitleUrl(file.id, trackId, offsetMs),
+      startAt: resumedAt,
     }),
+    // resumedAt only matters for the first load; leaving it out keeps "Start over" from rebuilding the source.
     [file.id, info],
   );
 
@@ -83,7 +105,32 @@ function Player({ info }: { info: PlaybackInfo }) {
         <ArrowLeft className="size-4" aria-hidden="true" /> {item.title}
       </Link>
 
-      <VideoPlayer ref={player} source={source} subtitle={track} subtitleOffsetMs={offsetMs} audioIndex={audioIndex} onError={onError} />
+      <VideoPlayer
+        ref={player}
+        source={source}
+        subtitle={track}
+        subtitleOffsetMs={offsetMs}
+        audioIndex={audioIndex}
+        onError={onError}
+        onProgress={onProgress}
+        overlay={ended && info.next ? <UpNext next={info.next} onPlay={playNext} onCancel={() => setEnded(false)} /> : null}
+      />
+
+      {resumedAt > 0 && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
+          Resumed from {clock(resumedAt)}.
+          <button
+            type="button"
+            onClick={() => {
+              player.current?.seek(0);
+              setResumedAt(0);
+            }}
+            className="inline-flex items-center gap-1 font-medium text-amber-300 hover:underline"
+          >
+            <RotateCcw className="size-3.5" aria-hidden="true" /> Start over
+          </button>
+        </p>
+      )}
 
       {error && <FormAlert>{error}</FormAlert>}
       {!info.support.conversionAvailable && info.decision && info.decision.mode !== "direct" && (
@@ -207,8 +254,10 @@ function Player({ info }: { info: PlaybackInfo }) {
 /** Plays a library file: directly when the browser can, otherwise converted on the fly (blueprint §8). */
 export function PlayerPage() {
   const { fileId = "" } = useParams();
+  const [params] = useSearchParams();
   const { data, error, isPending } = usePlayback(fileId);
   if (isPending) return <p className="text-sm text-zinc-500">Loading…</p>;
   if (error || !data) return <FormAlert>{error?.message ?? "Not found"}</FormAlert>;
-  return <Player key={fileId} info={data} />;
+  // ?from=start: "Play from the beginning" instead of resuming.
+  return <Player key={fileId} info={data} fromStart={params.get("from") === "start"} />;
 }

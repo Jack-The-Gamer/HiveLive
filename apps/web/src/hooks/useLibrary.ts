@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { LibrarySort, MediaType, MetadataProvider, ServerEvent } from "@hivelive/shared";
+import type { LibrarySort, MediaType, MetadataProvider, ServerEvent, WatchStatus } from "@hivelive/shared";
 import { api } from "../lib/api";
 import { detectCaps } from "../lib/capabilities";
 import { connectRealtime } from "../lib/realtime";
@@ -9,12 +9,16 @@ export interface LibraryFilters {
   type?: MediaType;
   q?: string;
   sort: LibrarySort;
+  status?: WatchStatus;
+  favorites?: boolean;
 }
 
 export function useLibrary(filters: LibraryFilters) {
   const query = new URLSearchParams({ sort: filters.sort });
   if (filters.type) query.set("type", filters.type);
   if (filters.q?.trim()) query.set("q", filters.q.trim());
+  if (filters.status) query.set("status", filters.status);
+  if (filters.favorites) query.set("favorites", "true");
   return useQuery({
     queryKey: ["library", "list", query.toString()],
     queryFn: () => api.library.list(query),
@@ -31,8 +35,10 @@ export function usePlayback(fileId: string) {
     queryKey: ["library", "playback", fileId],
     queryFn: () => api.library.playback(fileId, detectCaps()),
     retry: false,
-    // The decision depends on this browser; don't refetch mid-movie.
+    // The decision depends on this browser; don't refetch mid-movie. Not kept after leaving the player,
+    // so coming back picks up where you left off.
     staleTime: Infinity,
+    gcTime: 0,
   });
 }
 

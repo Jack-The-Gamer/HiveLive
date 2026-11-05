@@ -1,26 +1,35 @@
-import { AlertTriangle, ArrowLeft, ExternalLink, Play, RefreshCw, Star, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CircleCheck, ExternalLink, Heart, Play, RefreshCw, Star, Trash2, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { MEDIA_TYPE_LABELS, type EpisodeView, type MediaFileView } from "@hivelive/shared";
+import { isResumable, MEDIA_TYPE_LABELS, type EpisodeView, type MediaFileView, type ProgressView, type SeasonView } from "@hivelive/shared";
 import { FixMatchDialog } from "../components/library/FixMatchDialog";
 import { Poster } from "../components/library/Poster";
 import { Badge, Button, FormAlert } from "../components/ui";
 import { useCurrentUser } from "../hooks/useAuth";
 import { useLibraryItem, useLibraryRealtime, useRefreshMetadata, useRemoveLibraryItem } from "../hooks/useLibrary";
+import { useWatchActions } from "../hooks/useWatch";
 import { formatBytes } from "../lib/format";
 
 const PLAYABLE_HINT = {
   yes: null,
-  maybe: "May not play in every browser (works in Chrome and Edge for most files).",
-  no: "Your browser can't play this format yet. Converting on the fly arrives in a later update.",
+  maybe: null,
+  no: "Converted while it plays (needs FFmpeg on the server).",
 } as const;
 
-function PlayLink({ file, label = "Play" }: { file: MediaFileView; label?: string }) {
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function clock(secs: number) {
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  return h ? `${h}:${pad(m)}:${pad(Math.floor(secs % 60))}` : `${m}:${pad(Math.floor(secs % 60))}`;
+}
+
+function PlayLink({ file, label = "Play", fromStart = false }: { file: MediaFileView | { id: string; playable?: undefined }; label?: string; fromStart?: boolean }) {
   return (
     <Link
-      to={`/watch/${file.id}`}
+      to={`/watch/${file.id}${fromStart ? "?from=start" : ""}`}
       className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-semibold text-zinc-950 hover:bg-amber-300"
-      title={PLAYABLE_HINT[file.playable] ?? undefined}
+      title={(file.playable && PLAYABLE_HINT[file.playable]) ?? undefined}
     >
       <Play className="size-3.5 fill-current" aria-hidden="true" />
       {label}
@@ -47,11 +56,44 @@ function FileLine({ file }: { file: MediaFileView }) {
   );
 }
 
-function EpisodeRow({ e }: { e: EpisodeView }) {
+/** Thin bar showing how far into a video you are. */
+function ProgressBar({ progress, className = "" }: { progress: ProgressView | null; className?: string }) {
+  if (!progress || !isResumable(progress) || !progress.durationSecs) return null;
   return (
-    <li className="flex items-start gap-3 p-3">
+    <div className={`h-1 overflow-hidden rounded-full bg-white/15 ${className}`} title={`Stopped at ${clock(progress.positionSecs)}`}>
+      <div className="h-full bg-amber-400" style={{ width: `${Math.min(100, (progress.positionSecs / progress.durationSecs) * 100)}%` }} />
+    </div>
+  );
+}
+
+function WatchedToggle({ watched, label, onChange, disabled }: { watched: boolean; label: string; onChange: (w: boolean) => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={watched}
+      aria-label={`${label}: ${watched ? "watched" : "not watched"}`}
+      title={watched ? "Watched. Click to mark as not watched" : "Mark as watched"}
+      disabled={disabled}
+      onClick={() => onChange(!watched)}
+      className={`shrink-0 rounded-full p-1 transition-colors disabled:opacity-50 ${watched ? "text-emerald-400 hover:text-emerald-300" : "text-zinc-600 hover:text-zinc-300"}`}
+    >
+      <CircleCheck className="size-5" />
+    </button>
+  );
+}
+
+function EpisodeRow({ e, isNext, onWatched, busy }: { e: EpisodeView; isNext: boolean; onWatched: (w: boolean) => void; busy: boolean }) {
+  const watched = e.progress?.watched ?? false;
+  const resumable = isResumable(e.progress);
+  return (
+    <li className={`flex items-start gap-3 p-3 ${isNext ? "bg-amber-400/5" : ""}`}>
+      <WatchedToggle watched={watched} label={`Episode ${e.episodeNumber}`} onChange={onWatched} disabled={busy} />
       {e.stillUrl ? (
-        <img src={e.stillUrl} alt="" loading="lazy" className="hidden aspect-video w-32 shrink-0 rounded-md bg-zinc-800 object-cover sm:block" />
+        <div className="relative hidden w-32 shrink-0 sm:block">
+          <img src={e.stillUrl} alt="" loading="lazy" className={`aspect-video w-full rounded-md bg-zinc-800 object-cover ${watched ? "opacity-50" : ""}`} />
+          <ProgressBar progress={e.progress} className="absolute inset-x-1 bottom-1" />
+        </div>
       ) : (
         <span className="w-8 shrink-0 pt-0.5 text-right text-sm text-zinc-500 tabular-nums">{e.episodeNumber}</span>
       )}
@@ -66,11 +108,38 @@ function EpisodeRow({ e }: { e: EpisodeView }) {
             </span>
           )}
         </p>
+        {isNext && <p className="mt-0.5 text-xs font-medium text-amber-300">Up next</p>}
         {e.overview && <p className="mt-0.5 line-clamp-2 text-xs text-zinc-400">{e.overview}</p>}
+        {!e.stillUrl && <ProgressBar progress={e.progress} className="mt-1.5 max-w-48" />}
         {e.file && <FileLine file={e.file} />}
       </div>
-      {e.file && <PlayLink file={e.file} />}
+      {e.file && <PlayLink file={e.file} label={resumable ? "Resume" : "Play"} />}
     </li>
+  );
+}
+
+function SeasonHeader({ season, onWatched, busy }: { season: SeasonView; onWatched: (w: boolean) => void; busy: boolean }) {
+  const watched = season.episodes.filter((e) => e.progress?.watched).length;
+  const all = watched === season.episodes.length && watched > 0;
+  return (
+    <summary className="flex cursor-pointer list-none items-center gap-3 p-4">
+      <span className="font-semibold whitespace-nowrap">{season.seasonNumber === 0 ? "Specials" : `Season ${season.seasonNumber}`}</span>
+      <span className="text-sm whitespace-nowrap text-zinc-500">
+        {watched > 0 ? `${watched} of ${season.episodes.length} watched` : `${season.episodes.length} episode${season.episodes.length === 1 ? "" : "s"}`}
+      </span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={(ev) => {
+          ev.preventDefault(); // don't toggle the <details>
+          onWatched(!all);
+        }}
+        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs whitespace-nowrap text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
+        aria-label={all ? "Mark season unwatched" : "Mark season watched"}
+      >
+        <Check className="size-3.5" aria-hidden="true" /> {all ? "Mark unwatched" : "Mark watched"}
+      </button>
+    </summary>
   );
 }
 
@@ -81,6 +150,7 @@ export function LibraryItemPage() {
   const { data: user } = useCurrentUser();
   const remove = useRemoveLibraryItem();
   const refresh = useRefreshMetadata(id);
+  const { setWatched, setFavorite } = useWatchActions(id);
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
   const [fixing, setFixing] = useState(false);
@@ -90,6 +160,12 @@ export function LibraryItemPage() {
 
   const isAdmin = user?.role === "ADMIN";
   const firstPlayable = item.files[0] ?? item.seasons.flatMap((s) => s.episodes).find((e) => e.file)?.file ?? null;
+  const isMovie = item.type === "MOVIE";
+  const { watch, nextUp, progress } = item;
+  const nextLabel = nextUp && `S${pad(nextUp.seasonNumber)}E${pad(nextUp.episodeNumber)}`;
+  // The season to open: where you're up to, else the first.
+  const openSeason = nextUp?.seasonNumber ?? item.seasons[0]?.seasonNumber;
+  const watchBusy = setWatched.isPending;
   const doRemove = (deleteFiles: boolean) =>
     remove.mutate({ id: item.id, deleteFiles }, { onSuccess: () => navigate("/library", { replace: true }) });
 
@@ -149,7 +225,37 @@ export function LibraryItemPage() {
               </p>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {firstPlayable && <PlayLink file={firstPlayable} label={item.type === "MOVIE" ? "Play" : "Play first episode"} />}
+                {isMovie && firstPlayable && isResumable(progress) ? (
+                  <>
+                    <PlayLink file={firstPlayable} label={`Resume from ${clock(progress!.positionSecs)}`} />
+                    <PlayLink file={firstPlayable} label="Play from start" fromStart />
+                  </>
+                ) : isMovie && firstPlayable ? (
+                  <PlayLink file={firstPlayable} label="Play" />
+                ) : nextUp ? (
+                  <PlayLink file={{ id: nextUp.fileId }} label={`${nextUp.positionSecs > 0 ? "Resume" : "Play"} ${nextLabel}`} />
+                ) : (
+                  firstPlayable && <PlayLink file={firstPlayable} label="Play first episode" />
+                )}
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1.5"
+                  aria-pressed={watch.favorite}
+                  disabled={setFavorite.isPending}
+                  onClick={() => setFavorite.mutate(!watch.favorite)}
+                >
+                  <Heart className={`size-4 ${watch.favorite ? "fill-rose-400 text-rose-400" : ""}`} aria-hidden="true" />
+                  {watch.favorite ? "Favorite" : "Add to favorites"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1.5"
+                  disabled={watchBusy}
+                  onClick={() => setWatched.mutate({ target: { kind: "item", id: item.id }, watched: watch.status !== "watched" })}
+                >
+                  <CircleCheck className={`size-4 ${watch.status === "watched" ? "text-emerald-400" : ""}`} aria-hidden="true" />
+                  {watch.status === "watched" ? (isMovie ? "Watched" : "All watched") : isMovie ? "Mark watched" : "Mark all watched"}
+                </Button>
                 {isAdmin && (
                   <>
                     <Button variant="ghost" className="px-3 py-1.5" onClick={() => setFixing(true)}>
@@ -217,7 +323,9 @@ export function LibraryItemPage() {
           </Button>
         </div>
       )}
-      {(remove.error ?? refresh.error) && <FormAlert>{(remove.error ?? refresh.error)!.message}</FormAlert>}
+      {(remove.error ?? refresh.error ?? setWatched.error ?? setFavorite.error) && (
+        <FormAlert>{(remove.error ?? refresh.error ?? setWatched.error ?? setFavorite.error)!.message}</FormAlert>
+      )}
 
       {item.cast.length > 0 && (
         <section aria-labelledby="cast-heading" className="space-y-3">
@@ -260,17 +368,22 @@ export function LibraryItemPage() {
         </section>
       )}
 
-      {item.seasons.map((season, i) => (
-        <details key={season.seasonNumber} open={i === 0} className="rounded-xl border border-zinc-800">
-          <summary className="flex cursor-pointer list-none items-center justify-between p-4 font-semibold">
-            <span>{season.seasonNumber === 0 ? "Specials" : `Season ${season.seasonNumber}`}</span>
-            <span className="text-sm font-normal text-zinc-500">
-              {season.episodes.length} episode{season.episodes.length === 1 ? "" : "s"}
-            </span>
-          </summary>
+      {item.seasons.map((season) => (
+        <details key={season.seasonNumber} open={season.seasonNumber === openSeason} className="rounded-xl border border-zinc-800">
+          <SeasonHeader
+            season={season}
+            busy={watchBusy}
+            onWatched={(w) => setWatched.mutate({ target: { kind: "season", id: item.id, season: season.seasonNumber }, watched: w })}
+          />
           <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
             {season.episodes.map((e) => (
-              <EpisodeRow key={e.id} e={e} />
+              <EpisodeRow
+                key={e.id}
+                e={e}
+                isNext={nextUp?.episodeId === e.id}
+                busy={watchBusy}
+                onWatched={(w) => setWatched.mutate({ target: { kind: "episode", id: e.id }, watched: w })}
+              />
             ))}
           </ul>
         </details>

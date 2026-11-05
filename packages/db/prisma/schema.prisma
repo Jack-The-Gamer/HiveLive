@@ -248,10 +248,13 @@ model WatchProgress {
   positionSecs  Int          @default(0)
   durationSecs  Int?
   watched       Boolean      @default(false)
+  /// When it was last finished (null while unwatched or in progress).
+  watchedAt     DateTime?
   updatedAt     DateTime     @updatedAt
 
   @@unique([userId, episodeId])
   @@unique([userId, libraryItemId])
+  @@index([userId, updatedAt])
 }
 
 model Favorite {

@@ -17,6 +17,7 @@
 - Streaming while downloading: `PreviewEngine` (`@hivelive/torrent-clients/preview`, WebTorrent, loaded lazily) runs in the API; `PreviewService` owns sessions and serves FFmpeg through the engine's 127.0.0.1 URL. Tests and `pnpm mock:seeder` use `PREVIEW_DISCOVERY=magnet-peers` (x.pe peers in the magnet, TCP only).
 - The API's dev script is `node --watch --import tsx`, not `tsx watch`: under `tsx watch` started by the app's launcher, importing webtorrent hangs the process.
 - On Windows, stopping a background task leaves its Node child running (e.g. a mock still holding its port). Find it by command line and stop it.
+- Watch tracking: `TrackingService` (API) owns progress, watched marks, favorites, next-up and Continue Watching; everything is per user. Library list/detail/playback take the user id. Events with a `userId` (e.g. `watch:updated`) only reach that user's sockets (room `user:<id>`).
 - Provider images must go through `cachedImageUrl()` (API image cache), never straight to the browser.
 - Realtime: publish `ServerEvent`s with `publishEvent` (`@hivelive/shared/node`); the API relays them over Socket.IO.
 - New dependencies that run install scripts must be added to `onlyBuiltDependencies` in `pnpm-workspace.yaml`.
