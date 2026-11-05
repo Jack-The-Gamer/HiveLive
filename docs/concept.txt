@@ -1,0 +1,9 @@
+Name: HiveLive (Networked Media Manager)
+
+Features:
+Search once across many torrent indexers
+Instantly stream movies, television, anime, etc. (Futute support for Music, Audiobooks, Books, Manga)
+Optionally save to a clean, permanent library with metadata
+See popular content + simple recommendations
+Shows organized with proper metadata, ratings, subtitles, etc.
+Light tracking - favorites, recently watched, new episodes

@@ -1,0 +1,39 @@
+# Local development infrastructure. The API, worker and web app run on the host (`pnpm dev`).
+# Start with `pnpm db:up` from the repo root. Ports are bound to localhost only.
+name: hivelive-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hivelive
+      POSTGRES_USER: hivelive
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run `pnpm env:init` first}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hivelive -d hivelive"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  redisdata:

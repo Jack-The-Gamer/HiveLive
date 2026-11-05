@@ -1,0 +1,40 @@
+import { z } from "zod";
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  API_HOST: z.string().default("127.0.0.1"),
+  API_PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  REDIS_URL: z.string().min(1, "REDIS_URL is required"),
+  SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  SESSION_TTL_DAYS: z.coerce.number().positive().default(30),
+});
+
+export interface Config {
+  nodeEnv: "development" | "test" | "production";
+  host: string;
+  port: number;
+  databaseUrl: string;
+  redisUrl: string;
+  sessionCookieSecure: boolean;
+  sessionTtlSeconds: number;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
+    throw new Error(`Invalid environment configuration:\n${problems}\nRun \`pnpm env:init\` to create a .env file.`);
+  }
+  const e = parsed.data;
+  return {
+    nodeEnv: e.NODE_ENV,
+    host: e.API_HOST,
+    port: e.API_PORT,
+    databaseUrl: e.DATABASE_URL,
+    redisUrl: e.REDIS_URL,
+    // Secure cookies by default in production; plain http://localhost needs them off.
+    sessionCookieSecure: e.SESSION_COOKIE_SECURE ? e.SESSION_COOKIE_SECURE === "true" : e.NODE_ENV === "production",
+    sessionTtlSeconds: Math.round(e.SESSION_TTL_DAYS * 86_400),
+  };
+}

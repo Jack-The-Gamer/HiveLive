@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+/* System fonts only: no external font requests (no-telemetry principle, blueprint §12). */
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  @apply bg-zinc-950 text-zinc-100 antialiased;
+}

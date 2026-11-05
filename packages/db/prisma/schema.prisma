@@ -1,0 +1,226 @@
+// HiveLive database schema (blueprint §6).
+// Login sessions live in Redis (blueprint §12), so there is no Session table.
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum MediaType {
+  MOVIE
+  TV
+  ANIME
+}
+
+enum DownloadStatus {
+  QUEUED
+  DOWNLOADING
+  SEEDING
+  ORGANIZING
+  COMPLETE
+  FAILED
+  PAUSED
+}
+
+model User {
+  id                     String          @id @default(cuid())
+  username               String          @unique
+  passwordHash           String
+  role                   Role            @default(MEMBER)
+  totpSecret             String?
+  /// When this user accepted responsibility for the sources they configure (first-run screen).
+  acknowledgedTermsAt    DateTime?
+  createdAt              DateTime        @default(now())
+  favorites              Favorite[]
+  watchProgress          WatchProgress[]
+  downloadJobs           DownloadJob[]
+  notificationRules      NotificationRule[]
+}
+
+model IndexerConfig {
+  id        String   @id @default(cuid())
+  name      String
+  /// "jackett" | "prowlarr" | "torznab-generic" | plugin id
+  type      String
+  baseUrl   String
+  /// Encrypted at rest with HIVELIVE_MASTER_KEY.
+  apiKeyEnc String
+  enabled   Boolean  @default(true)
+  priority  Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model DownloadClientConfig {
+  id          String  @id @default(cuid())
+  /// "qbittorrent" | "transmission"
+  type        String
+  baseUrl     String
+  usernameEnc String?
+  passwordEnc String?
+  isDefault   Boolean @default(true)
+}
+
+model LibraryItem {
+  id            String          @id @default(cuid())
+  type          MediaType
+  title         String
+  originalTitle String?
+  year          Int?
+  overview      String?
+  posterUrl     String?
+  backdropUrl   String?
+  tmdbId        Int?
+  tvdbId        Int?
+  anilistId     Int?
+  imdbRating    Float?
+  rtRating      Int?
+  genres        String[]
+  runtimeMins   Int?
+  addedAt       DateTime        @default(now())
+  seasons       Season[]
+  files         MediaFile[]
+  favorites     Favorite[]
+  watchProgress WatchProgress[]
+  notificationRules NotificationRule[]
+
+  @@index([type])
+  @@index([title])
+}
+
+model Season {
+  id            String      @id @default(cuid())
+  libraryItemId String
+  libraryItem   LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  seasonNumber  Int
+  episodes      Episode[]
+
+  @@unique([libraryItemId, seasonNumber])
+}
+
+model Episode {
+  id            String          @id @default(cuid())
+  seasonId      String
+  season        Season          @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  episodeNumber Int
+  title         String?
+  overview      String?
+  airDate       DateTime?
+  stillUrl      String?
+  file          MediaFile?
+  watchProgress WatchProgress[]
+
+  @@unique([seasonId, episodeNumber])
+}
+
+/// Belongs to a LibraryItem directly (movies) or to an Episode (TV/anime).
+model MediaFile {
+  id            String          @id @default(cuid())
+  libraryItemId String?
+  libraryItem   LibraryItem?    @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  episodeId     String?         @unique
+  episode       Episode?        @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  /// Absolute path on the media volume.
+  path          String
+  sizeBytes     BigInt
+  /// mkv, mp4, ...
+  container     String
+  videoCodec    String?
+  audioCodec    String?
+  /// "1080p", "2160p", ...
+  resolution    String?
+  subtitles     SubtitleTrack[]
+  downloadJob   DownloadJob?
+}
+
+model SubtitleTrack {
+  id          String    @id @default(cuid())
+  mediaFileId String
+  mediaFile   MediaFile @relation(fields: [mediaFileId], references: [id], onDelete: Cascade)
+  language    String
+  path        String
+  /// "opensubtitles" | "embedded" | "manual"
+  source      String
+}
+
+model DownloadJob {
+  id            String         @id @default(cuid())
+  userId        String
+  user          User           @relation(fields: [userId], references: [id])
+  mediaFileId   String?        @unique
+  mediaFile     MediaFile?     @relation(fields: [mediaFileId], references: [id])
+  /// Magnet URI or torrent file reference.
+  source        String
+  indexerName   String?
+  status        DownloadStatus @default(QUEUED)
+  progress      Float          @default(0)
+  /// Bytes/sec, live-updated.
+  downloadSpeed Int?
+  /// Seconds remaining.
+  eta           Int?
+  /// Id of the torrent in qBittorrent/Transmission.
+  clientJobId   String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+/// Exactly one of libraryItemId (movies) or episodeId (TV/anime) is set.
+model WatchProgress {
+  id            String       @id @default(cuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  libraryItemId String?
+  libraryItem   LibraryItem? @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  episodeId     String?
+  episode       Episode?     @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  positionSecs  Int          @default(0)
+  durationSecs  Int?
+  watched       Boolean      @default(false)
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([userId, episodeId])
+  @@unique([userId, libraryItemId])
+}
+
+model Favorite {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  libraryItemId String
+  libraryItem   LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+
+  @@unique([userId, libraryItemId])
+}
+
+model NotificationRule {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "Follow this show for new episodes."
+  libraryItemId String
+  libraryItem   LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  /// "in-app" | "webhook"
+  channel       String
+  webhookUrl    String?
+  createdAt     DateTime    @default(now())
+}
+
+model Plugin {
+  id          String   @id @default(cuid())
+  name        String
+  /// "indexer" | "metadata" | "notification"
+  kind        String
+  version     String
+  enabled     Boolean  @default(false)
+  manifest    Json
+  installedAt DateTime @default(now())
+}
