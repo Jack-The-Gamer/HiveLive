@@ -12,3 +12,8 @@ coverage/
 docker/.env
 docker/hivelive-data/
 docker/qbittorrent-config/
+
+# End-to-end test runs (apps/e2e)
+apps/e2e/.tmp/
+apps/e2e/test-results/
+apps/e2e/playwright-report/

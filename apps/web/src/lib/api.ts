@@ -76,12 +76,37 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/**
+ * Signing out with a video open: the player saves its position first (onBeforeSignOut), sign-out waits for
+ * saves still on their way, and saves after that are skipped (they'd only be refused).
+ */
+const beforeSignOut = new Set<() => void>();
+const pendingSaves = new Set<Promise<unknown>>();
+let signedOut = false;
+
+export function onBeforeSignOut(fn: () => void): () => void {
+  beforeSignOut.add(fn);
+  return () => void beforeSignOut.delete(fn);
+}
+
+async function signOut(): Promise<void> {
+  for (const fn of beforeSignOut) fn();
+  await Promise.all(pendingSaves);
+  signedOut = true;
+  return request<void>("POST", "/auth/logout");
+}
+
+function signedIn<T extends { user: PublicUser }>(res: T): T {
+  signedOut = false;
+  return res;
+}
+
 export const api = {
   authStatus: () => request<AuthStatus>("GET", "/auth/status"),
   me: () => request<{ user: PublicUser }>("GET", "/auth/me"),
-  login: (input: LoginRequest) => request<{ user: PublicUser }>("POST", "/auth/login", input),
-  setup: (input: SetupRequest) => request<{ user: PublicUser }>("POST", "/auth/setup", input),
-  logout: () => request<void>("POST", "/auth/logout"),
+  login: (input: LoginRequest) => request<{ user: PublicUser }>("POST", "/auth/login", input).then(signedIn),
+  setup: (input: SetupRequest) => request<{ user: PublicUser }>("POST", "/auth/setup", input).then(signedIn),
+  logout: signOut,
 
   search: (query: URLSearchParams) => request<SearchResponse>("GET", `/search?${query}`),
 
@@ -119,14 +144,20 @@ export const api = {
   /** Your watch progress, watched marks and favorites. */
   watch: {
     /** Fire-and-forget with keepalive, so the last save survives closing the tab. */
-    saveProgress: (fileId: string, input: ProgressInput) =>
-      fetch(`${API_PREFIX}/watch/files/${fileId}/progress`, {
+    saveProgress: (fileId: string, input: ProgressInput): Promise<unknown> => {
+      if (signedOut) return Promise.resolve();
+      const save = fetch(`${API_PREFIX}/watch/files/${fileId}/progress`, {
         method: "PUT",
         credentials: "same-origin",
         keepalive: true,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
-      }).catch(() => undefined),
+      })
+        .catch(() => undefined)
+        .finally(() => pendingSaves.delete(save));
+      pendingSaves.add(save);
+      return save;
+    },
     setItemWatched: (id: string, watched: boolean) => request<void>("PUT", `/watch/items/${id}/watched`, { watched }),
     setSeasonWatched: (id: string, season: number, watched: boolean) =>
       request<void>("PUT", `/watch/items/${id}/seasons/${season}/watched`, { watched }),

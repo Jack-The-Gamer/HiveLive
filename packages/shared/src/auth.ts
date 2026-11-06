@@ -42,4 +42,6 @@ export interface PublicUser {
 
 export interface AuthStatus {
   setupRequired: boolean;
+  /** Who this browser is signed in as, or null. (Answered without a 401, so signed-out pages log no errors.) */
+  user: PublicUser | null;
 }

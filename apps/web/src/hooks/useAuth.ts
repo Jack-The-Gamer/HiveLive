@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublicUser } from "@hivelive/shared";
-import { api, ApiError } from "../lib/api";
+import { api } from "../lib/api";
 
 export const authKeys = {
   status: ["auth", "status"] as const,
@@ -15,14 +15,8 @@ export function useAuthStatus() {
 export function useCurrentUser() {
   return useQuery({
     queryKey: authKeys.me,
-    queryFn: async (): Promise<PublicUser | null> => {
-      try {
-        return (await api.me()).user;
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) return null;
-        throw err;
-      }
-    },
+    // The status route answers signed out too (null), where /auth/me would be a 401 in the console.
+    queryFn: async (): Promise<PublicUser | null> => (await api.authStatus()).user,
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -42,7 +36,7 @@ export function useSetup() {
     mutationFn: api.setup,
     onSuccess: ({ user }) => {
       qc.setQueryData(authKeys.me, user);
-      qc.setQueryData(authKeys.status, { setupRequired: false });
+      qc.setQueryData(authKeys.status, { setupRequired: false, user });
     },
   });
 }

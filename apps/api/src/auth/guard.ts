@@ -44,5 +44,5 @@ export function createAuthGuards(prisma: PrismaClient, sessions: SessionStore) {
     if (req.user?.role !== "ADMIN") throw new HttpError(403, "FORBIDDEN", "Admins only");
   };
 
-  return { requireAuth, requireAdmin };
+  return { requireAuth, requireAdmin, currentUser: resolveUser };
 }

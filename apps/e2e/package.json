@@ -1,0 +1,17 @@
+{
+  "name": "@hivelive/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json",
+    "serve": "node --import tsx server.ts"
+  },
+  "devDependencies": {
+    "@hivelive/media": "workspace:*",
+    "@hivelive/shared": "workspace:*",
+    "@playwright/test": "^1.65.0",
+    "tsx": "^4.23.15"
+  }
+}

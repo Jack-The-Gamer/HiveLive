@@ -32,7 +32,8 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
 - **Phase 6 (hardening), in progress:**
   - done: dependency audit in CI, a route-by-route permission test, cross-site request and socket protection, rate limits on searches, downloads, conversions and subtitles. See [docs/security.md](docs/security.md).
   - done: load tests for conversions running at once, and `pnpm bench:transcodes` to find how many this machine can handle
-  - next: end-to-end tests (Playwright), an accessibility pass
+  - done: end-to-end tests in a real browser (Playwright): first-run setup, settings, search, download, library, playback and resume
+  - next: an accessibility pass
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
@@ -180,6 +181,7 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 | `pnpm test:integration` | API and worker tests against Postgres/Redis |
 | `pnpm test:lite` | API, worker and runtime tests in lite mode (PGlite in memory, no Redis); needs no Docker |
 | `pnpm lite` / `pnpm dev:lite` | Run lite mode (see [Lite mode](#lite-mode-one-container)) |
+| `pnpm test:e2e` | End-to-end tests in a real browser (see [End-to-end tests](#end-to-end-tests)) |
 | `pnpm test:linux` | All tests in a Linux container with FFmpeg, against the dev Postgres/Redis (needs `pnpm db:up`). Handy on Windows/macOS, or without a local FFmpeg; pass other pnpm args to run something else, e.g. `pnpm test:linux typecheck` |
 | `pnpm bench:transcodes` | How many videos this machine can convert at once (see [How many conversions at once](#how-many-conversions-at-once)) |
 | `pnpm db:migrate` | Create/apply a migration after editing `packages/db/prisma/schema.prisma` |
@@ -191,6 +193,22 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 | `pnpm mock:transmission` | Fake Transmission, the same but on port 9091 |
 | `pnpm mock:metadata` | Fake TMDB + AniList + OpenSubtitles on port 8095 (see below) |
 | `pnpm mock:seeder` | Shares local videos over BitTorrent, for trying Stream (see below) |
+
+### End-to-end tests
+
+`pnpm test:e2e` drives a real browser through HiveLive the way a new user would:
+1. Create the admin account.
+2. Connect an indexer, the download client and TMDB in Settings.
+3. Search, then download a result.
+4. Watch it reach the library.
+5. Play it, then resume.
+6. Sign out and back in.
+
+It fails on any browser console error or failed request too.
+
+- **Hermetic:** `apps/e2e/server.ts` starts a throwaway lite-mode server (in-memory database, a fresh production build of the web app) and the fake indexer, download client and TMDB from `scripts/`. Nothing outside `apps/e2e/.tmp` is touched and nothing reaches the internet. Postgres and Redis aren't needed.
+- **Needs** FFmpeg (to make the sample video) and an installed Edge (Windows) or Chrome (macOS, Linux), because HiveLive's video is H.264, which Playwright's own Chromium can't play. Set `E2E_BROWSER` to use another channel, `E2E_PORT` for another port (default 3399).
+- **When a test fails**, the screenshot, video and trace are in `apps/e2e/test-results`; open a trace with `pnpm --filter @hivelive/e2e exec playwright show-trace <trace.zip>`. To click around the test server yourself: `pnpm --filter @hivelive/e2e serve`, then open http://127.0.0.1:3399.
 
 **CI** runs on every push:
 - **Type-checking, unit tests and the web build:** Windows, macOS and Linux.

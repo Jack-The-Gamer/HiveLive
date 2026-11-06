@@ -1,7 +1,7 @@
 import type Hls from "hls.js";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import type { BrowserCaps, PlaybackDecision, PlaybackSupport, StreamSessionView, SubtitleTrackView } from "@hivelive/shared";
-import { api, ApiError } from "../../lib/api";
+import { api, ApiError, onBeforeSignOut } from "../../lib/api";
 import { detectCaps } from "../../lib/capabilities";
 import { PlayerControls } from "./PlayerControls";
 
@@ -244,7 +244,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     v.addEventListener("pause", onPause);
     v.addEventListener("ended", onEnded);
     window.addEventListener("pagehide", onHide);
+    const offSignOut = onBeforeSignOut(() => report());
     return () => {
+      offSignOut();
       report(); // leaving the player
       v.removeEventListener("timeupdate", onTime);
       v.removeEventListener("pause", onPause);

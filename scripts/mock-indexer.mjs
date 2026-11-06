@@ -4,14 +4,14 @@
 //
 //   pnpm mock:indexer
 //   Settings → Add indexer → Type "Torznab (generic)", URL http://127.0.0.1:9118/api, API key "dev-mock-key"
+// Tests import startMockIndexer() instead.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PORT = Number(process.env.MOCK_INDEXER_PORT ?? 9118);
-const API_KEY = "dev-mock-key";
+export const MOCK_INDEXER_KEY = "dev-mock-key";
 const GB = 1024 ** 3;
 const DAY = 86_400_000;
 
@@ -93,30 +93,49 @@ ${body}
 </channel></rss>`;
 }
 
-createServer((req, res) => {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-  res.setHeader("Content-Type", "application/xml; charset=utf-8");
+/**
+ * @param {{ port?: number, seeded?: boolean, log?: boolean }} [options]
+ *   seeded: also list what `pnpm mock:seeder` is sharing (default true).
+ */
+export function startMockIndexer(options = {}) {
+  const { port = 0, seeded = true, log = false } = options;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
 
-  if (url.pathname !== "/api") {
-    res.statusCode = 404;
-    return res.end(`<error code="404" description="Use /api" />`);
-  }
-  if (url.searchParams.get("apikey") !== API_KEY) {
-    return res.end(`<error code="100" description="Invalid API Key" />`);
-  }
-  if (url.searchParams.get("t") === "caps") {
-    return res.end(`<caps><server title="HiveLive mock indexer" /><searching><search available="yes" /></searching></caps>`);
-  }
+    if (url.pathname !== "/api") {
+      res.statusCode = 404;
+      return res.end(`<error code="404" description="Use /api" />`);
+    }
+    if (url.searchParams.get("apikey") !== MOCK_INDEXER_KEY) {
+      return res.end(`<error code="100" description="Invalid API Key" />`);
+    }
+    if (url.searchParams.get("t") === "caps") {
+      return res.end(`<caps><server title="HiveLive mock indexer" /><searching><search available="yes" /></searching></caps>`);
+    }
 
-  const words = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const cats = (url.searchParams.get("cat") ?? "").split(",").filter(Boolean).map(Number);
-  const results = [...seededItems(), ...items].filter(
-    (i) =>
-      words.every((w) => i.title.toLowerCase().includes(w)) &&
-      (cats.length === 0 || cats.some((c) => Math.floor(i.cat / 1000) === Math.floor(c / 1000))),
-  );
-  console.log(`search "${words.join(" ")}" → ${results.length} results`);
-  res.end(feed(results));
-}).listen(PORT, "127.0.0.1", () => {
-  console.log(`Mock Torznab indexer on http://127.0.0.1:${PORT}/api (API key: ${API_KEY})`);
-});
+    const words = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    const cats = (url.searchParams.get("cat") ?? "").split(",").filter(Boolean).map(Number);
+    const results = [...(seeded ? seededItems() : []), ...items].filter(
+      (i) =>
+        words.every((w) => i.title.toLowerCase().includes(w)) &&
+        (cats.length === 0 || cats.some((c) => Math.floor(i.cat / 1000) === Math.floor(c / 1000))),
+    );
+    if (log) console.log(`search "${words.join(" ")}" → ${results.length} results`);
+    res.end(feed(results));
+  });
+  return new Promise((resolveStart) => {
+    server.listen(port, "127.0.0.1", () => {
+      const { port: actual } = /** @type {import("node:net").AddressInfo} */ (server.address());
+      resolveStart({
+        url: `http://127.0.0.1:${actual}/api`,
+        close: () => new Promise((r) => server.close(() => r(undefined))),
+      });
+    });
+  });
+}
+
+if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
+  const mock = await startMockIndexer({ port: Number(process.env.MOCK_INDEXER_PORT ?? 9118), log: true });
+  console.log(`Mock Torznab indexer on ${mock.url} (API key: ${MOCK_INDEXER_KEY})`);
+}

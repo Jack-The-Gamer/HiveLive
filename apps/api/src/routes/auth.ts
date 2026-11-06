@@ -19,8 +19,8 @@ export const authRoutes: FastifyPluginAsync<RouteDeps> = async (app, { config, p
     maxAge: config.sessionTtlSeconds,
   };
 
-  app.get("/status", async (): Promise<AuthStatus> => {
-    return { setupRequired: (await prisma.user.count()) === 0 };
+  app.get("/status", async (req): Promise<AuthStatus> => {
+    return { setupRequired: (await prisma.user.count()) === 0, user: await guards.currentUser(req) };
   });
 
   // First run: creates the admin account. Locked once any user exists.

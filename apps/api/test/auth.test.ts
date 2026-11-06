@@ -42,7 +42,7 @@ describe("health", () => {
 describe("first-run setup", () => {
   it("reports setup required on a fresh install", async () => {
     const res = await ctx.app.inject({ method: "GET", url: `${AUTH}/status` });
-    expect(res.json()).toEqual({ setupRequired: true });
+    expect(res.json()).toEqual({ setupRequired: true, user: null });
   });
 
   it("requires the responsibility acknowledgement", async () => {
@@ -70,8 +70,12 @@ describe("first-run setup", () => {
     expect(row.passwordHash).toMatch(/^\$argon2id\$/);
     expect(row.acknowledgedTermsAt).not.toBeNull();
 
-    const status = await ctx.app.inject({ method: "GET", url: `${AUTH}/status` });
-    expect(status.json()).toEqual({ setupRequired: false });
+    // The status says who's signed in, and answers signed out without a 401.
+    const signedOut = await ctx.app.inject({ method: "GET", url: `${AUTH}/status` });
+    expect(signedOut.statusCode).toBe(200);
+    expect(signedOut.json()).toEqual({ setupRequired: false, user: null });
+    const signedIn = await ctx.app.inject({ method: "GET", url: `${AUTH}/status`, cookies: { hl_session: sessionCookie(res) } });
+    expect(signedIn.json()).toEqual({ setupRequired: false, user: res.json().user });
   });
 
   it("refuses a second setup", async () => {
