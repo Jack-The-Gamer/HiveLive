@@ -14,7 +14,7 @@ function HealthDot({ indexer }: { indexer: IndexerView }) {
       : health.lastCheckedAt
         ? ["bg-emerald-500", `Working (${health.lastLatencyMs} ms)`]
         : ["bg-zinc-500", "Not checked yet"];
-  return <span className={`mt-1.5 size-2 shrink-0 rounded-full ${color}`} title={label} aria-label={label} />;
+  return <span className={`mt-1.5 size-2 shrink-0 rounded-full ${color}`} title={label} role="img" aria-label={label} />;
 }
 
 function IndexerRow({ indexer }: { indexer: IndexerView }) {

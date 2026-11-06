@@ -7,12 +7,19 @@ import { SearchFilters } from "../components/search/SearchFilters";
 import { Button, FormAlert } from "../components/ui";
 import { useCurrentUser } from "../hooks/useAuth";
 import { useSearchResults, useSearchState } from "../hooks/useSearch";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 function Notice({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-zinc-400">{children}</div>;
+  // A status message: screen readers announce it when it changes.
+  return (
+    <div role="status" className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-zinc-400">
+      {children}
+    </div>
+  );
 }
 
 export function SearchPage() {
+  usePageTitle("Search");
   const { state, update, resetFilters, hasFilters } = useSearchState();
   const { data, error, isFetching } = useSearchResults(state);
   const { data: user } = useCurrentUser();
@@ -52,7 +59,8 @@ export function SearchPage() {
 
       <SearchFilters state={state} update={update} />
 
-      <div aria-live="polite" className="space-y-4">
+      {/* Only the status lines are live regions (not the whole table, which would be read out in full). */}
+      <div className="space-y-4">
         {!state.q && <Notice>Search once across every indexer you've connected.</Notice>}
         {tooShort && <Notice>Type at least 2 characters.</Notice>}
         {error && <FormAlert>{error.message}</FormAlert>}
@@ -75,7 +83,7 @@ export function SearchPage() {
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <IndexerStatusBar indexers={data.indexers} cached={data.cached} />
-                  <p className={`text-sm text-zinc-400 ${isFetching ? "opacity-50" : ""}`}>
+                  <p role="status" className={`text-sm text-zinc-400 ${isFetching ? "opacity-50" : ""}`}>
                     {data.results.length} result{data.results.length === 1 ? "" : "s"}
                     {data.totalBeforeFilters > data.results.length &&
                       ` · ${data.totalBeforeFilters - data.results.length} hidden by filters`}

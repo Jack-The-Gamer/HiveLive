@@ -14,6 +14,7 @@ import {
 } from "../hooks/useDownloads";
 import { formatAge, formatBytes, formatEta, formatSpeed } from "../lib/format";
 import { useRealtimeConnected } from "../lib/realtime";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const STATUS: Record<DownloadStatus, { label: string; className: string; bar: string }> = {
   QUEUED: { label: "Queued", className: "bg-zinc-800 text-zinc-300", bar: "bg-zinc-500" },
@@ -166,6 +167,7 @@ function DownloadRow({ d, canManage }: { d: DownloadView; canManage: boolean }) 
 }
 
 export function DownloadsPage() {
+  usePageTitle("Downloads");
   const { data: downloads, isPending, error } = useDownloads();
   const { data: clientStatus } = useDownloadClientStatus();
   const { data: user } = useCurrentUser();

@@ -9,8 +9,10 @@ import { SubtitleSettings } from "../components/settings/SubtitleSettings";
 import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { useCurrentUser } from "../hooks/useAuth";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function SettingsPage() {
+  usePageTitle("Settings");
   const { data: user } = useCurrentUser();
   const { hash } = useLocation();
   // Links like /settings#notifications land on that section.

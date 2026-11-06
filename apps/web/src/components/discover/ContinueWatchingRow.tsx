@@ -26,7 +26,7 @@ export function ContinueWatchingRow() {
           const fraction = e.kind === "resume" && e.durationSecs ? Math.min(1, e.positionSecs / e.durationSecs) : 0;
           return (
             <li key={e.item.id} className="w-60 shrink-0 snap-start sm:w-72">
-              <Link to={`/watch/${e.fileId}`} className="group block focus-visible:outline-none" aria-label={`Play ${e.item.title}, ${subtitle(e)}`}>
+              <Link to={`/watch/${e.fileId}`} className="group block focus-visible:outline-none">
                 <div className="relative aspect-video overflow-hidden rounded-xl bg-zinc-800 ring-amber-400 group-focus-visible:ring-2">
                   {image ? (
                     <img src={image} alt="" loading="lazy" className="h-full w-full object-cover transition group-hover:brightness-110" />
@@ -46,7 +46,10 @@ export function ContinueWatchingRow() {
                     </div>
                   )}
                 </div>
-                <p className="mt-2 truncate text-sm font-medium">{e.item.title}</p>
+                <p className="mt-2 truncate text-sm font-medium">
+                  <span className="sr-only">Play </span>
+                  {e.item.title}
+                </p>
                 <p className="truncate text-xs text-zinc-500">{subtitle(e) || (e.item.year ?? "")}</p>
               </Link>
             </li>

@@ -25,7 +25,16 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
-  projects: [{ name: channel, use: { ...devices["Desktop Chrome"], channel } }],
+  // The happy path sets the server up (admin, settings, a movie in the library); the other suites use that.
+  projects: [
+    { name: "happy-path", testMatch: "happy-path.spec.ts", use: { ...devices["Desktop Chrome"], channel } },
+    {
+      name: "after-setup",
+      testIgnore: "happy-path.spec.ts",
+      dependencies: ["happy-path"],
+      use: { ...devices["Desktop Chrome"], channel },
+    },
+  ],
   webServer: {
     command: "node --import tsx server.ts",
     url: `${E2E_URL}/api/v1/health`,

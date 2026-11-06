@@ -29,11 +29,11 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - hardware-accelerated conversion
   - lite mode (one container, no Postgres or Redis)
   - a [NAS guide](docs/nas.md) for Synology, Unraid and TrueNAS SCALE
-- **Phase 6 (hardening), in progress:**
+- **Phase 6 (hardening), done:**
   - done: dependency audit in CI, a route-by-route permission test, cross-site request and socket protection, rate limits on searches, downloads, conversions and subtitles. See [docs/security.md](docs/security.md).
   - done: load tests for conversions running at once, and `pnpm bench:transcodes` to find how many this machine can handle
   - done: end-to-end tests in a real browser (Playwright): first-run setup, settings, search, download, library, playback and resume
-  - next: an accessibility pass
+  - an accessibility pass: automated WCAG checks on every page, keyboard use throughout, and the player's controls (see [Accessibility](#accessibility))
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
@@ -204,7 +204,7 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 5. Play it, then resume.
 6. Sign out and back in.
 
-It fails on any browser console error or failed request too.
+It fails on any browser console error or failed request too. Then, on what that leaves behind, it runs the accessibility checks (axe on every main page at desktop and phone widths) and the keyboard tests (skip link, focus after moving between pages, player shortcuts, dialogs).
 
 - **Hermetic:** `apps/e2e/server.ts` starts a throwaway lite-mode server (in-memory database, a fresh production build of the web app) and the fake indexer, download client and TMDB from `scripts/`. Nothing outside `apps/e2e/.tmp` is touched and nothing reaches the internet. Postgres and Redis aren't needed.
 - **Needs** FFmpeg (to make the sample video) and an installed Edge (Windows) or Chrome (macOS, Linux), because HiveLive's video is H.264, which Playwright's own Chromium can't play. Set `E2E_BROWSER` to use another channel, `E2E_PORT` for another port (default 3399).
@@ -302,6 +302,36 @@ Everything here is per user: each person in the household has their own progress
 - **Favorites:** the heart on a title's page. The Library has a **Favorites** filter and a **Show** filter (Unwatched / In progress / Watched). Posters show a progress bar, a watched tick, and how many episodes are left.
 - **Other devices:** your progress reaches your other open tabs and devices right away, over the same live connection as downloads.
 - Streams while downloading aren't tracked until the video is in the library.
+
+**Player keyboard shortcuts** (click the video or Tab to it first):
+
+| Key | Does |
+|---|---|
+| Space or K | Play / pause |
+| ← / → or J / L | Back / forward 10 seconds (also on the seek bar) |
+| ↑ / ↓ | Volume |
+| M | Mute |
+| F | Full screen |
+
+Hovering a button shows its shortcut.
+
+### Accessibility
+
+HiveLive aims for WCAG 2.2 AA:
+- **Keyboard:**
+  - Everything works with the keyboard, with a visible focus ring.
+  - The first Tab on a page offers **Skip to content**.
+  - After moving to another page, focus goes to its content and the tab title names the page.
+  - Dialogs keep focus inside, close with Escape and return focus to where it was.
+- **Screen readers:**
+  - Controls have names.
+  - Search results counts, loading and errors are announced.
+  - The player's controls work like standard buttons and sliders.
+  - The conversion badge's reasons are read out, not just shown on hover.
+- **Contrast:** secondary text was lightened to meet contrast rules.
+- **Motion:** the Discover slideshow has a pause button. With "reduce motion" turned on in the OS, it doesn't rotate, and transitions and smooth scrolling are off.
+
+The end-to-end tests check this (`apps/e2e/tests/accessibility.spec.ts` runs axe on every main page at desktop and phone widths, `keyboard.spec.ts` the keyboard behaviour). Automated checks don't catch everything. A screen-reader pass with NVDA or VoiceOver is still worth doing, and issues are welcome.
 
 ### New episodes
 

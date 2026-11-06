@@ -9,6 +9,7 @@
     "serve": "node --import tsx server.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@hivelive/media": "workspace:*",
     "@hivelive/shared": "workspace:*",
     "@playwright/test": "^1.65.0",

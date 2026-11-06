@@ -11,7 +11,7 @@ import { StreamButton } from "./StreamButton";
 function seederClass(n: number) {
   if (n >= 10) return "text-emerald-400";
   if (n > 0) return "text-zinc-300";
-  return "text-zinc-600";
+  return "text-zinc-500";
 }
 
 function QualityBadge({ quality }: { quality: SearchResult["quality"] }) {
@@ -80,7 +80,7 @@ export function ResultsList({ results }: { results: SearchResult[] }) {
               <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{formatBytes(r.sizeBytes)}</td>
               <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">
                 <span className={seederClass(r.seeders)}>{r.seeders}</span>
-                <span className="text-zinc-600"> / {r.leechers}</span>
+                <span className="text-zinc-500"> / {r.leechers}</span>
               </td>
               <td className="px-4 py-2.5 text-right whitespace-nowrap text-zinc-400 tabular-nums">{formatAge(r.publishedAt)}</td>
               <td className="py-1 pl-2">

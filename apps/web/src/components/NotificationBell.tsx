@@ -25,7 +25,7 @@ function Item({ n, onOpen, onRemove }: { n: NotificationView; onOpen: () => void
       )}
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">
-          {!n.read && <span className="mr-1.5 inline-block size-1.5 rounded-full bg-amber-400 align-middle" aria-label="Unread" />}
+          {!n.read && <span className="mr-1.5 inline-block size-1.5 rounded-full bg-amber-400 align-middle" role="img" aria-label="Unread" />}
           {n.title}
         </p>
         {n.body && <p className="truncate text-xs text-zinc-400">{n.body}</p>}

@@ -1,5 +1,6 @@
 import { Compass, Download, Library, LogOut, Search, Settings, type LucideIcon } from "lucide-react";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { useEffect, useRef } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useCurrentUser, useLogout } from "../hooks/useAuth";
 import { useRealtimeSync } from "../hooks/useDownloads";
 import { useNotificationRealtime } from "../hooks/useNotifications";
@@ -31,8 +32,29 @@ export function AppLayout() {
 
   const signOut = () => logout.mutate(undefined, { onSettled: () => navigate("/login", { replace: true }) });
 
+  // After moving to another page, put keyboard and screen-reader focus at the top of its content (not on
+  // the link that was clicked, which may be in a menu far away). Not on the first page load.
+  const main = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  const shownPath = useRef(pathname);
+  useEffect(() => {
+    if (shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    main.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
   return (
     <div className="min-h-dvh md:flex">
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          main.current?.focus();
+        }}
+        className="sr-only z-50 rounded-lg bg-amber-400 text-sm font-semibold text-zinc-950 focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:px-4 focus:py-2"
+      >
+        Skip to content
+      </a>
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 p-4 md:flex">
         <div className="flex items-center justify-between">
@@ -78,7 +100,7 @@ export function AppLayout() {
         </button>
       </header>
 
-      <main className="min-w-0 flex-1 px-4 pt-6 pb-24 md:px-10 md:py-10">
+      <main ref={main} id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 pt-6 pb-24 focus:outline-none md:px-10 md:py-10">
         <Outlet />
       </main>
 

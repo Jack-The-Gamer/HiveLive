@@ -10,6 +10,7 @@ import { useLibraryItem, useLibraryRealtime, useRefreshMetadata, useRemoveLibrar
 import { useSetFollowing } from "../hooks/useNotifications";
 import { useWatchActions } from "../hooks/useWatch";
 import { formatBytes } from "../lib/format";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const PLAYABLE_HINT = {
   yes: null,
@@ -82,7 +83,7 @@ function WatchedToggle({ watched, label, onChange, disabled }: { watched: boolea
       title={watched ? "Watched. Click to mark as not watched" : "Mark as watched"}
       disabled={disabled}
       onClick={() => onChange(!watched)}
-      className={`shrink-0 rounded-full p-1 transition-colors disabled:opacity-50 ${watched ? "text-emerald-400 hover:text-emerald-300" : "text-zinc-600 hover:text-zinc-300"}`}
+      className={`shrink-0 rounded-full p-1 transition-colors disabled:opacity-50 ${watched ? "text-emerald-400 hover:text-emerald-300" : "text-zinc-500 hover:text-zinc-300"}`}
     >
       <CircleCheck className="size-5" />
     </button>
@@ -188,6 +189,7 @@ export function LibraryItemPage() {
   useLibraryRealtime();
   const { id = "" } = useParams();
   const { data: item, isPending, error } = useLibraryItem(id);
+  usePageTitle(item?.title);
   const { data: user } = useCurrentUser();
   const remove = useRemoveLibraryItem();
   const refresh = useRefreshMetadata(id);

@@ -7,6 +7,7 @@ import { FormAlert } from "../components/ui";
 import { usePreview, usePreviewActions } from "../hooks/usePreview";
 import { api } from "../lib/api";
 import { formatBytes, formatSpeed } from "../lib/format";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const pendingStops = new Map<string, number>();
 
@@ -211,6 +212,7 @@ function Preview({ view }: { view: PreviewView }) {
 export function PreviewPage() {
   const { id = "" } = useParams();
   const { data, error } = usePreview(id);
+  usePageTitle(data?.title ?? "Preview");
   useStopOnLeave(id);
   if (error) {
     return (

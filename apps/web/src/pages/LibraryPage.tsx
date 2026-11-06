@@ -5,6 +5,7 @@ import { LIBRARY_SORTS, MEDIA_TYPES, MEDIA_TYPE_LABELS, WATCH_STATUSES, type Lib
 import { Poster } from "../components/library/Poster";
 import { Badge, FormAlert } from "../components/ui";
 import { useLibrary, useLibraryRealtime } from "../hooks/useLibrary";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const SORT_LABELS: Record<LibrarySort, string> = { added: "Recently added", title: "Title", year: "Release year" };
 const STATUS_LABELS: Record<WatchStatus, string> = { unwatched: "Unwatched", "in-progress": "In progress", watched: "Watched" };
@@ -49,6 +50,7 @@ const pill = (active: boolean) =>
   }`;
 
 export function LibraryPage() {
+  usePageTitle("Library");
   useLibraryRealtime();
   const [params, setParams] = useSearchParams();
   const type = MEDIA_TYPES.find((t) => t === params.get("type"));

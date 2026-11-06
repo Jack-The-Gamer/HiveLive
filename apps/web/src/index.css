@@ -3,6 +3,11 @@
 /* System fonts only: no external font requests (no-telemetry principle, blueprint §12). */
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /*
+   * Secondary text is zinc-500. Tailwind's (oklch 55.2%) is 4.1:1 on the page background, under WCAG AA's
+   * 4.5:1 for small text; this one is about 5.8:1 there and 4.6:1 on zinc-800 cards.
+   */
+  --color-zinc-500: oklch(65% 0.016 286);
 }
 
 html,
@@ -13,4 +18,22 @@ body,
 
 body {
   @apply bg-zinc-950 text-zinc-100 antialiased;
+}
+
+/* "Reduce motion" in the OS: no transitions or animations (spinners keep turning, so loading still shows). */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* One visible focus ring for everything reached with the keyboard (WCAG 2.4.7). Mouse clicks don't show it. */
+:focus-visible {
+  outline: 2px solid var(--color-amber-400);
+  outline-offset: 2px;
 }

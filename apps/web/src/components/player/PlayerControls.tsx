@@ -116,10 +116,14 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
   const total = duration ?? (Number.isFinite(videoDuration) ? offset + videoDuration : 0);
   const current = drag ?? offset + time;
 
+  const controls = useRef<HTMLDivElement>(null);
+  const seekInput = useRef<HTMLInputElement>(null);
   const poke = useCallback(() => {
     setVisible(true);
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => {
+      // Keep them up while someone is using them with the keyboard.
+      if (controls.current?.querySelector(":focus-visible")) return;
       if (!videoRef.current?.paused) setVisible(false);
     }, 2500);
   }, [videoRef]);
@@ -150,7 +154,13 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
   };
 
   function onKey(e: React.KeyboardEvent) {
-    if ((e.target as HTMLElement).tagName === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+    // Browser shortcuts (Ctrl+F, Alt+←…) aren't ours.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement;
+    // A focused button handles its own Space/Enter.
+    if (target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
+    // The volume slider uses its own arrows; on the seek bar they skip 10 s like everywhere else in the player.
+    if (target.tagName === "INPUT" && target !== seekInput.current && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
     const v = videoRef.current;
     if (!v) return;
     const actions: Record<string, () => void> = {
@@ -186,7 +196,9 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
       onKeyDown={onKey}
       onMouseMove={poke}
       onTouchStart={poke}
-      className={`group relative overflow-hidden bg-black select-none focus:outline-none ${fullscreen ? "h-screen w-screen" : "aspect-video w-full rounded-xl"} ${visible || paused ? "" : "cursor-none"}`}
+      onFocus={poke}
+      aria-keyshortcuts="Space K J L ArrowLeft ArrowRight ArrowUp ArrowDown M F"
+      className={`group relative overflow-hidden bg-black select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-inset ${fullscreen ? "h-screen w-screen" : "aspect-video w-full rounded-xl"} ${visible || paused ? "" : "cursor-none"}`}
       aria-label="Video player"
     >
       {/* Clicking the picture toggles play; double-click toggles fullscreen. */}
@@ -197,8 +209,9 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
       {overlay && <div className="absolute right-3 bottom-20 z-10 sm:right-5">{overlay}</div>}
 
       {(busy || waiting) && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <LoaderCircle className="size-12 animate-spin text-white/80" aria-label="Loading" />
+        <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <LoaderCircle className="size-12 animate-spin text-white/80" aria-hidden="true" />
+          <span className="sr-only">Loading</span>
         </div>
       )}
       {paused && !busy && !waiting && (
@@ -213,11 +226,12 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
       )}
 
       <div
+        ref={controls}
         className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pt-10 pb-2 transition-opacity duration-300 sm:px-4 ${visible || paused ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         <div ref={bar} className="pointer-events-none absolute inset-x-0 bottom-0 h-16" aria-hidden="true" />
-        {/* Seek bar */}
-        <div className="relative h-4">
+        {/* Seek bar (the range input is invisible on top, so the ring goes on the bar) */}
+        <div className="relative h-4 rounded has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-amber-400">
           <div className="absolute inset-x-0 top-1.5 h-1 rounded-full bg-white/20">
             {/* Downloaded from peers: roughly where in time, assuming an even bitrate. */}
             {downloaded?.map(([s, e]) => (
@@ -244,6 +258,7 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
             <div className="absolute inset-y-0 left-0 rounded-full bg-amber-400" style={{ width: pct(current) }} />
           </div>
           <input
+            ref={seekInput}
             type="range"
             min={0}
             max={Math.max(total, 1)}
@@ -260,13 +275,34 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
         </div>
 
         <div className="mt-1 flex items-center gap-1 text-white sm:gap-2">
-          <button type="button" onClick={togglePlay} className="rounded-md p-1.5 hover:bg-white/10" aria-label={paused ? "Play" : "Pause"}>
+          <button
+            type="button"
+            onClick={togglePlay}
+            className="rounded-md p-1.5 hover:bg-white/10"
+            aria-label={paused ? "Play" : "Pause"}
+            aria-keyshortcuts="K Space"
+            title={`${paused ? "Play" : "Pause"} (K)`}
+          >
             {paused ? <Play className="size-5 fill-current" /> : <Pause className="size-5 fill-current" />}
           </button>
-          <button type="button" onClick={() => skip(-10)} className="rounded-md p-1.5 hover:bg-white/10" aria-label="Back 10 seconds">
+          <button
+            type="button"
+            onClick={() => skip(-10)}
+            className="rounded-md p-1.5 hover:bg-white/10"
+            aria-label="Back 10 seconds"
+            aria-keyshortcuts="J ArrowLeft"
+            title="Back 10 seconds (J or ←)"
+          >
             <RotateCcw className="size-4" />
           </button>
-          <button type="button" onClick={() => skip(10)} className="rounded-md p-1.5 hover:bg-white/10" aria-label="Forward 10 seconds">
+          <button
+            type="button"
+            onClick={() => skip(10)}
+            className="rounded-md p-1.5 hover:bg-white/10"
+            aria-label="Forward 10 seconds"
+            aria-keyshortcuts="L ArrowRight"
+            title="Forward 10 seconds (L or →)"
+          >
             <RotateCw className="size-4" />
           </button>
           <span className="px-1 text-xs tabular-nums text-white/90 sm:text-sm">
@@ -277,6 +313,8 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
           {badge}
           <span className="hidden rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/80 sm:inline" title={status.reasons.join("\n")}>
             {status.label}
+            {/* The reasons are a hover tooltip; screen readers get them as text. */}
+            {status.reasons.length > 0 && <span className="sr-only">: {status.reasons.join(". ")}</span>}
           </span>
 
           <div className="flex items-center gap-1">
@@ -288,6 +326,8 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
               }}
               className="rounded-md p-1.5 hover:bg-white/10"
               aria-label={muted ? "Unmute" : "Mute"}
+              aria-keyshortcuts="M"
+              title={`${muted ? "Unmute" : "Mute"} (M)`}
             >
               {muted || volume === 0 ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
             </button>
@@ -302,7 +342,14 @@ export function PlayerControls({ videoRef, offset, duration, converting, busy, s
               className="hidden w-20 accent-amber-400 md:block"
             />
           </div>
-          <button type="button" onClick={toggleFullscreen} className="rounded-md p-1.5 hover:bg-white/10" aria-label={fullscreen ? "Exit full screen" : "Full screen"}>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="rounded-md p-1.5 hover:bg-white/10"
+            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+            aria-keyshortcuts="F"
+            title={`${fullscreen ? "Exit full screen" : "Full screen"} (F)`}
+          >
             {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
           </button>
         </div>

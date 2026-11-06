@@ -14,8 +14,10 @@ export function MediaRow({
   onSelect: (item: DiscoverItem) => void;
 }) {
   const scroller = useRef<HTMLUListElement>(null);
-  const scroll = (dir: 1 | -1) =>
-    scroller.current?.scrollBy({ left: dir * scroller.current.clientWidth * 0.8, behavior: "smooth" });
+  const scroll = (dir: 1 | -1) => {
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroller.current?.scrollBy({ left: dir * scroller.current.clientWidth * 0.8, behavior: smooth ? "smooth" : "auto" });
+  };
 
   return (
     <section aria-label={title} className="space-y-3">

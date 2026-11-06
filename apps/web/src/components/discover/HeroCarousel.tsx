@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Star } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MEDIA_TYPE_LABELS, type DiscoverItem } from "@hivelive/shared";
 import { ItemActions } from "./ItemActions";
@@ -9,13 +9,15 @@ const ROTATE_MS = 8000;
 export function HeroCarousel({ items, onMoreInfo }: { items: DiscoverItem[]; onMoreInfo: (item: DiscoverItem) => void }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  /** Stopped with the pause button (WCAG 2.2.2), as opposed to paused while the pointer or focus is on it. */
+  const [stopped, setStopped] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const count = items.length;
 
   useEffect(() => {
-    if (paused || count < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (paused || stopped || count < 2) return;
     const t = setInterval(() => setIndex((i) => (i + 1) % count), ROTATE_MS);
     return () => clearInterval(t);
-  }, [paused, count]);
+  }, [paused, stopped, count]);
 
   if (count === 0) return null;
   const item = items[index % count]!;
@@ -80,7 +82,16 @@ export function HeroCarousel({ items, onMoreInfo }: { items: DiscoverItem[]; onM
             >
               <ChevronRight className="size-5" />
             </button>
-            <div className="absolute right-4 bottom-4 flex gap-1.5 md:right-10 md:bottom-10">
+            <div className="absolute right-2 bottom-2 flex items-center md:right-8 md:bottom-8">
+              <button
+                type="button"
+                onClick={() => setStopped((s) => !s)}
+                className="mr-1 rounded-full p-1.5 text-white/80 hover:bg-black/40 hover:text-white"
+                aria-label={stopped ? "Play slideshow" : "Pause slideshow"}
+              >
+                {stopped ? <Play className="size-3.5 fill-current" /> : <Pause className="size-3.5 fill-current" />}
+              </button>
+              {/* A small dot inside a 24 px button, so it's easy to hit. */}
               {items.map((x, i) => (
                 <button
                   key={x.key}
@@ -88,8 +99,12 @@ export function HeroCarousel({ items, onMoreInfo }: { items: DiscoverItem[]; onM
                   onClick={() => setIndex(i)}
                   aria-label={`Show ${x.title}`}
                   aria-current={i === index}
-                  className={`h-1.5 rounded-full transition-all ${i === index ? "w-6 bg-amber-400" : "w-1.5 bg-white/40 hover:bg-white/70"}`}
-                />
+                  className="group rounded-full p-[9px]"
+                >
+                  <span
+                    className={`block h-1.5 rounded-full transition-all ${i === index ? "w-6 bg-amber-400" : "w-1.5 bg-white/40 group-hover:bg-white/70"}`}
+                  />
+                </button>
               ))}
             </div>
           </>

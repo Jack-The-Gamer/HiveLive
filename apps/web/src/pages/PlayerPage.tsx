@@ -8,6 +8,7 @@ import { VideoPlayer, type PlayableSource, type PlaybackProgress, type VideoPlay
 import { FormAlert } from "../components/ui";
 import { usePlayback } from "../hooks/useLibrary";
 import { api } from "../lib/api";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -97,6 +98,7 @@ function Player({ info, fromStart }: { info: PlaybackInfo; fromStart: boolean })
   const heading = episode
     ? `${item.title} · S${pad(episode.seasonNumber)}E${pad(episode.episodeNumber)}${episode.title ? ` · ${episode.title}` : ""}`
     : `${item.title}${item.year ? ` (${item.year})` : ""}`;
+  usePageTitle(heading);
   const defaultAudio = audioTracks.find((a) => a.isDefault)?.index ?? null;
 
   return (

@@ -8,8 +8,10 @@ import { QuickLook } from "../components/discover/QuickLook";
 import { FormAlert } from "../components/ui";
 import { useCurrentUser } from "../hooks/useAuth";
 import { useDiscover, useRecommended } from "../hooks/useDiscover";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function DiscoverPage() {
+  usePageTitle("Discover");
   const { data, isPending, error } = useDiscover();
   // Loaded separately, so trending isn't held up by recommendation lookups.
   const { data: recommended } = useRecommended();
