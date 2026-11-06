@@ -13,6 +13,7 @@ import { isInside } from "@hivelive/shared/node";
 import { HttpError } from "../lib/errors.js";
 import { viaProvider } from "../lib/provider-errors.js";
 import type { RouteDeps } from "../app.js";
+import { limit } from "../lib/rate-limits.js";
 
 type FileParams = { Params: { id: string } };
 
@@ -26,12 +27,12 @@ export const subtitleRoutes: FastifyPluginAsync<RouteDeps> = async (app, { subti
   app.get<FileParams>("/:id/subtitles", { preHandler: guards.requireAuth }, (req) => subtitles.tracks(req.params.id));
 
   // Searching and downloading are open to every signed-in user: it's what you do mid-movie.
-  app.get<FileParams>("/:id/subtitles/search", { preHandler: guards.requireAuth }, (req) => {
+  app.get<FileParams>("/:id/subtitles/search", { preHandler: guards.requireAuth, ...limit("subtitleProvider") }, (req) => {
     const { language } = subtitleSearchQuerySchema.parse(req.query);
     return viaProvider(() => subtitles.search(req.params.id, language?.split(",")));
   });
 
-  app.post<FileParams>("/:id/subtitles", { preHandler: guards.requireAuth }, async (req, reply) => {
+  app.post<FileParams>("/:id/subtitles", { preHandler: guards.requireAuth, ...limit("subtitleProvider") }, async (req, reply) => {
     const { fileId, language, hearingImpaired } = subtitleDownloadSchema.parse(req.body);
     const track = await viaProvider(() => subtitles.download(req.params.id, fileId, { language, hearingImpaired }));
     return reply.code(201).send(track);

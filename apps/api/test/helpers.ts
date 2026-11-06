@@ -25,7 +25,7 @@ export interface TestContext {
 }
 
 export async function createTestContext(
-  options: Pick<AppDeps, "indexerOptions"> & { mediaRoot?: string; env?: Record<string, string> } = {},
+  options: Pick<AppDeps, "indexerOptions" | "onRoute"> & { mediaRoot?: string; env?: Record<string, string> } = {},
 ): Promise<TestContext> {
   loadWorkspaceEnv();
   const config = loadConfig({
@@ -41,7 +41,7 @@ export async function createTestContext(
   const prisma = createPrismaClient(config.databaseUrl);
   const kv = createTestKv();
   const jobs = createTestJobs(prisma);
-  const app = await buildApp({ config, prisma, kv, jobs, indexerOptions: options.indexerOptions });
+  const app = await buildApp({ config, prisma, kv, jobs, indexerOptions: options.indexerOptions, onRoute: options.onRoute });
 
   return {
     app,

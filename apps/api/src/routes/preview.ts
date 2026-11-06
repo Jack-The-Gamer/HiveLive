@@ -8,6 +8,7 @@ import {
   startPreviewSchema,
 } from "@hivelive/shared";
 import type { RouteDeps } from "../app.js";
+import { limit } from "../lib/rate-limits.js";
 
 type IdParams = { Params: { id: string } };
 
@@ -27,7 +28,7 @@ export const previewRoutes: FastifyPluginAsync<RouteDeps> = async (app, { previe
 
   app.get("/support", () => previews.support());
 
-  app.post("/", async (req, reply) => {
+  app.post("/", limit("startPreview"), async (req, reply) => {
     const { resultId } = startPreviewSchema.parse(req.body);
     return reply.code(201).send(await previews.start(req.user!.id, resultId));
   });
@@ -49,7 +50,7 @@ export const previewRoutes: FastifyPluginAsync<RouteDeps> = async (app, { previe
     return reply.send(r.body ?? undefined);
   });
 
-  app.post<IdParams>("/:id/sessions", async (req, reply) => {
+  app.post<IdParams>("/:id/sessions", limit("startConversion"), async (req, reply) => {
     const body = createSessionSchema.parse(req.body ?? {});
     const session = await previews.createStream(req.params.id, req.user!.id, parseCaps(body), {
       startSecs: body.startSecs,

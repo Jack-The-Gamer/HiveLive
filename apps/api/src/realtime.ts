@@ -4,6 +4,7 @@ import type { ServerEvent } from "@hivelive/shared";
 import { EVENTS_CHANNEL } from "@hivelive/shared/node";
 import type { KeyValueStore } from "@hivelive/runtime";
 import { SESSION_COOKIE } from "./auth/guard.js";
+import { isAllowedOrigin, requestHost } from "./lib/origin.js";
 import type { SessionStore } from "./auth/session-store.js";
 
 function readCookie(header: string | undefined, name: string): string | undefined {
@@ -19,8 +20,14 @@ function readCookie(header: string | undefined, name: string): string | undefine
  * Events published by the API or worker (on Redis, or in-process in lite mode) are relayed to every connected browser, except ones with a
  * userId (your watch progress, notifications), which only reach that user's tabs and devices.
  */
-export async function attachRealtime(app: FastifyInstance, deps: { kv: KeyValueStore; sessions: SessionStore }) {
-  const io = new Server(app.server, { path: "/socket.io", serveClient: false });
+export async function attachRealtime(app: FastifyInstance, deps: { kv: KeyValueStore; sessions: SessionStore; trustProxy: boolean; publicUrl: string | null }) {
+  const io = new Server(app.server, {
+    path: "/socket.io",
+    serveClient: false,
+    // Cross-site WebSocket hijacking: only pages served by this HiveLive may connect (see lib/origin.ts).
+    allowRequest: (req, done) =>
+      done(null, isAllowedOrigin(req.headers.origin, requestHost(req.headers, deps.trustProxy), deps.publicUrl)),
+  });
 
   io.use(async (socket, next) => {
     const token = readCookie(socket.handshake.headers.cookie, SESSION_COOKIE);

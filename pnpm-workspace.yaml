@@ -20,3 +20,14 @@ ignoredBuiltDependencies:
   - bufferutil
   - utf-8-validate
   - ip-set
+
+# Security fixes for transitive dependencies (see docs/security.md → Dependencies).
+overrides:
+  # Prisma's CLI pins 7.x (stack exhaustion on recursive objects). It only merges Prisma's own config file.
+  deepmerge-ts: ^8.0.2
+
+auditConfig:
+  ignoreGhsas:
+    # ip's isPublic(): only bittorrent-tracker's server code uses it, and HiveLive only runs the tracker client.
+    # No fixed version exists.
+    - GHSA-2p57-rm9w-gvfp

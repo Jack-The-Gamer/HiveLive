@@ -1,0 +1,18 @@
+/**
+ * Per-client-IP limits for routes that cost something outside HiveLive: indexer searches (indexers ban busy
+ * clients), OpenSubtitles (a daily quota), FFmpeg and torrent swarms. Generous for people, tight for scripts.
+ * Seeking restarts a conversion, so starting playback sessions allows more.
+ */
+export const RATE_LIMITS = {
+  /** Sign-in and first-run setup: password guessing. */
+  auth: { max: 10, timeWindow: "15 minutes" },
+  search: { max: 30, timeWindow: "1 minute" },
+  addDownload: { max: 30, timeWindow: "1 minute" },
+  subtitleProvider: { max: 20, timeWindow: "1 minute" },
+  startPreview: { max: 10, timeWindow: "1 minute" },
+  startConversion: { max: 60, timeWindow: "1 minute" },
+  /** Webhook settings and test messages. */
+  webhook: { max: 10, timeWindow: "1 minute" },
+} as const;
+
+export const limit = (name: keyof typeof RATE_LIMITS) => ({ config: { rateLimit: RATE_LIMITS[name] } });

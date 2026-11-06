@@ -229,6 +229,28 @@ describe("downloads", () => {
     expect(res.statusCode).toBe(201);
     expect(res.json().addedBy).toBe("member");
   });
+
+  it("lets members change only their own downloads; admins can change any", async () => {
+    await configureClient();
+    const member = await ctx.signIn("MEMBER");
+    const other = await ctx.signIn("MEMBER", "other");
+    const id = (await addDownload(await searchResultId(MAGNET_HASH, member), member)).json().id as string;
+
+    // Everyone sees it...
+    const list = await ctx.app.inject({ method: "GET", url: "/api/v1/downloads", cookies: other });
+    expect(list.json().map((d: { id: string }) => d.id)).toContain(id);
+    // ...but another member can't pause or delete it.
+    for (const [method, url] of [
+      ["POST", `/api/v1/downloads/${id}/pause`],
+      ["DELETE", `/api/v1/downloads/${id}?deleteFiles=true`],
+    ] as const) {
+      const res = await ctx.app.inject({ method, url, cookies: other });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe("NOT_YOUR_DOWNLOAD");
+    }
+    expect((await ctx.app.inject({ method: "POST", url: `/api/v1/downloads/${id}/pause`, cookies: member })).statusCode).toBe(200);
+    expect((await ctx.app.inject({ method: "DELETE", url: `/api/v1/downloads/${id}`, cookies: admin })).statusCode).toBe(204);
+  });
 });
 
 describe("realtime events", () => {
@@ -255,6 +277,22 @@ describe("realtime events", () => {
       await addDownload(await searchResultId(MAGNET_HASH));
       const event = await received;
       expect(event.type === "download:updated" && event.download.infoHash).toBe(MAGNET_HASH);
+    } finally {
+      socket.close();
+    }
+  });
+
+  it("rejects signed-in connections from another site (WebSocket hijacking)", async () => {
+    const socket = connect(baseUrl, {
+      path: "/socket.io",
+      transports: ["websocket"],
+      // Another app on the same host: SameSite cookies would still be sent.
+      extraHeaders: { cookie: `hl_session=${admin.hl_session}`, origin: "http://127.0.0.1:5000" },
+    });
+    try {
+      const err = await new Promise<Error>((resolve) => socket.on("connect_error", resolve));
+      expect(err.message).not.toBe("");
+      expect(socket.connected).toBe(false);
     } finally {
       socket.close();
     }

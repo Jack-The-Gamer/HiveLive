@@ -32,7 +32,7 @@ export async function serveWeb(app: FastifyInstance, root: string): Promise<NotF
     wildcard: false,
     setHeaders: (res, path) => {
       // Vite names these by content hash.
-      if (/[\\/]assets[\\/]/.test(path)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      if (/[\\/]assets[\\/]/.test(path)) void res.header("Cache-Control", "public, max-age=31536000, immutable");
     },
   });
   return (req, reply) => {

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { markReadSchema, webhookInputSchema } from "@hivelive/shared";
 import type { RouteDeps } from "../app.js";
+import { limit } from "../lib/rate-limits.js";
 
 type IdParams = { Params: { id: string } };
 
@@ -42,11 +43,11 @@ export const notificationRoutes: FastifyPluginAsync<RouteDeps> = async (app, { n
 
   app.get("/settings", (req) => notifications.settings(req.user!.id));
 
-  app.put("/settings", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, (req) =>
+  app.put("/settings", limit("webhook"), (req) =>
     notifications.saveWebhook(req.user!.id, webhookInputSchema.parse(req.body)),
   );
 
-  app.post("/settings/test", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
+  app.post("/settings/test", limit("webhook"), async (req) => {
     await notifications.testWebhook(webhookInputSchema.parse(req.body));
     return { ok: true };
   });

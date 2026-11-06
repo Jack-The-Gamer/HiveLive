@@ -29,6 +29,9 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - hardware-accelerated conversion
   - lite mode (one container, no Postgres or Redis)
   - a [NAS guide](docs/nas.md) for Synology, Unraid and TrueNAS SCALE
+- **Phase 6 (hardening), in progress:**
+  - done: dependency audit in CI, a route-by-route permission test, cross-site request and socket protection, rate limits on searches, downloads, conversions and subtitles. See [docs/security.md](docs/security.md).
+  - next: load-testing conversions, end-to-end tests (Playwright), an accessibility pass
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
@@ -331,7 +334,7 @@ Plugins add indexers and notification channels HiveLive doesn't have built in (b
    A hardlink uses no extra space, and qBittorrent keeps seeding. Files are copied instead when the download and library folders are on different drives.
 5. If qBittorrent reports paths HiveLive can't open (Docker, another machine), set a **path mapping** under Settings → Download client. Then click **Retry organizing** on the download.
 
-Downloads are shared across the household: every signed-in user sees all of them.
+Downloads are shared across the household: every signed-in user sees all of them. Pausing, resuming and removing one is for the person who added it, or an admin.
 
 **Playback:** the player checks what this browser can decode and picks the lightest option (shown as a badge in the controls; hover it for the reason):
 - **Direct play:** MP4/WebM files the browser handles stream as-is, with HTTP byte ranges.

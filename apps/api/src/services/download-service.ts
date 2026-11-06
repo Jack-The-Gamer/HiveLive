@@ -15,12 +15,14 @@ import type {
   DownloadView,
   ServerEvent,
 } from "@hivelive/shared";
-import { DOWNLOAD_CLIENT_TYPES, downloadClientInputSchema, type DownloadClientType } from "@hivelive/shared";
+import { DOWNLOAD_CLIENT_TYPES, downloadClientInputSchema, type DownloadClientType, type PublicUser } from "@hivelive/shared";
 import type { z } from "zod";
 import { HttpError } from "../lib/errors.js";
 import type { IndexerService, StoredResult } from "./indexer-service.js";
 
 type ClientInput = z.output<typeof downloadClientInputSchema>;
+/** Who's asking: the signed-in user. */
+type Actor = Pick<PublicUser, "id" | "role">;
 
 export interface DownloadServiceDeps {
   prisma: PrismaClient;
@@ -143,6 +145,15 @@ export class DownloadService {
     return job;
   }
 
+  /** Everyone sees every download; only the person who added one, or an admin, can change or remove it. */
+  private async findManageable(id: string, by: Actor) {
+    const job = await this.findOr404(id);
+    if (by.role !== "ADMIN" && job.userId !== by.id) {
+      throw new HttpError(403, "NOT_YOUR_DOWNLOAD", "Only the person who added this download, or an admin, can change it");
+    }
+    return job;
+  }
+
   async list(): Promise<DownloadView[]> {
     const jobs = await this.deps.prisma.downloadJob.findMany({
       orderBy: { createdAt: "desc" },
@@ -200,8 +211,8 @@ export class DownloadService {
     return view;
   }
 
-  async pause(id: string): Promise<DownloadView> {
-    const job = await this.findOr404(id);
+  async pause(id: string, by: Actor): Promise<DownloadView> {
+    const job = await this.findManageable(id, by);
     if (!job.clientJobId || !["QUEUED", "DOWNLOADING"].includes(job.status)) {
       throw new HttpError(409, "CANNOT_PAUSE", "Only active downloads can be paused");
     }
@@ -213,8 +224,8 @@ export class DownloadService {
     return view;
   }
 
-  async resume(id: string): Promise<DownloadView> {
-    const job = await this.findOr404(id);
+  async resume(id: string, by: Actor): Promise<DownloadView> {
+    const job = await this.findManageable(id, by);
     if (!job.clientJobId || job.status !== "PAUSED") {
       throw new HttpError(409, "CANNOT_RESUME", "Only paused downloads can be resumed");
     }
@@ -228,8 +239,8 @@ export class DownloadService {
   }
 
   /** Re-runs organizing for a finished download, e.g. after fixing a path mapping. */
-  async organize(id: string): Promise<DownloadView> {
-    const job = await this.findOr404(id);
+  async organize(id: string, by: Actor): Promise<DownloadView> {
+    const job = await this.findManageable(id, by);
     if (job.progress < 1 || !job.downloadedPath || !["SEEDING", "FAILED", "COMPLETE"].includes(job.status)) {
       throw new HttpError(409, "NOT_FINISHED", "Only finished downloads can be organized");
     }
@@ -240,8 +251,8 @@ export class DownloadService {
     return view;
   }
 
-  async remove(id: string, deleteFiles: boolean): Promise<void> {
-    const job = await this.findOr404(id);
+  async remove(id: string, deleteFiles: boolean, by: Actor): Promise<void> {
+    const job = await this.findManageable(id, by);
     // With no client configured any more, just forget the job.
     if (job.clientJobId && (await this.getConfig())) {
       const client = await this.client();

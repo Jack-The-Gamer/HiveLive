@@ -7,10 +7,11 @@ export default defineConfig({
   server: {
     port: 5173,
     host: "127.0.0.1",
-    // Same-origin API in dev, so session cookies just work.
+    // Same-origin API in dev, so session cookies just work. The Host header is passed through unchanged: the API
+    // refuses changes whose Origin doesn't match it (cross-site request protection, docs/security.md).
     proxy: {
-      "/api": "http://127.0.0.1:3000",
-      "/socket.io": { target: "http://127.0.0.1:3000", ws: true },
+      "/api": { target: "http://127.0.0.1:3000", changeOrigin: false },
+      "/socket.io": { target: "http://127.0.0.1:3000", ws: true, changeOrigin: false },
     },
   },
 });

@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { createSessionSchema, parseCaps } from "@hivelive/shared";
 import { HttpError } from "../lib/errors.js";
 import type { RouteDeps } from "../app.js";
+import { limit } from "../lib/rate-limits.js";
 
 /**
  * Converted (HLS) streams, under /stream:
@@ -13,7 +14,7 @@ import type { RouteDeps } from "../app.js";
 export const playbackRoutes: FastifyPluginAsync<RouteDeps> = async (app, { library, playback, transcodes, guards }) => {
   app.addHook("preHandler", guards.requireAuth);
 
-  app.post<{ Params: { fileId: string } }>("/:fileId/sessions", async (req, reply) => {
+  app.post<{ Params: { fileId: string } }>("/:fileId/sessions", limit("startConversion"), async (req, reply) => {
     const body = createSessionSchema.parse(req.body ?? {});
     const support = await playback.support();
     if (!support.conversionAvailable) throw new HttpError(409, "CONVERSION_UNAVAILABLE", support.conversionUnavailableReason!);

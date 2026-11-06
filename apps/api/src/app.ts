@@ -10,6 +10,7 @@ import { SessionStore } from "./auth/session-store.js";
 import type { Config } from "./config.js";
 import { registerErrorHandling } from "./lib/errors.js";
 import { kvRateLimitStore } from "./lib/rate-limit-store.js";
+import { registerOriginCheck } from "./lib/origin.js";
 import { attachRealtime } from "./realtime.js";
 import { serveWeb } from "./web.js";
 import { authRoutes } from "./routes/auth.js";
@@ -55,6 +56,8 @@ export interface AppDeps {
   jobs: JobBackend;
   /** Test hook: swap indexer adapters or timeouts. */
   indexerOptions?: Pick<IndexerServiceDeps, "adapters" | "timeoutMs">;
+  /** Test hook: told about every route as it's registered (the route-guard test checks each one). */
+  onRoute?: (route: { method: string | string[]; url: string }) => void;
 }
 
 /** Everything a route plugin can use, passed in as plugin options. */
@@ -87,9 +90,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Behind a proxy, rate limits must key on the real client IP, not the proxy's.
   const app = Fastify({ logger: loggerFor(deps.config.nodeEnv), trustProxy: deps.config.trustProxy });
 
+  if (deps.onRoute) app.addHook("onRoute", (r) => deps.onRoute!({ method: r.method, url: r.url }));
   registerErrorHandling(app, deps.config.webRoot ? await serveWeb(app, deps.config.webRoot) : undefined);
   app.decorateRequest("user", null);
 
+  registerOriginCheck(app, { trustProxy: deps.config.trustProxy, publicUrl: deps.config.publicUrl });
   await app.register(cookie);
   await app.register(rateLimit, {
     global: false, // opt-in per route
@@ -220,7 +225,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(pluginSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/plugins` });
   await app.register(playbackSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/playback` });
 
-  await attachRealtime(app, { kv: deps.kv, sessions });
+  await attachRealtime(app, { kv: deps.kv, sessions, trustProxy: deps.config.trustProxy, publicUrl: deps.config.publicUrl });
 
   return app;
 }

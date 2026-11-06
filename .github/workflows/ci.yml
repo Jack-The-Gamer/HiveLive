@@ -28,6 +28,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # Known high/critical advisories fail the build (accepted ones are listed in pnpm-workspace.yaml).
+      - name: Dependency audit
+        if: runner.os == 'Linux'
+        run: pnpm audit --audit-level=high
       - name: Install FFmpeg (media tests)
         shell: bash
         run: |

@@ -5,9 +5,10 @@ import { SESSION_COOKIE, toPublicUser } from "../auth/guard.js";
 import { HttpError } from "../lib/errors.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import type { RouteDeps } from "../app.js";
+import { RATE_LIMITS } from "../lib/rate-limits.js";
 
-// Applies per client IP; stops password guessing on internet-exposed instances.
-const authRateLimit = { max: 10, timeWindow: "15 minutes" };
+// Per client IP; stops password guessing on internet-exposed instances.
+const authRateLimit = RATE_LIMITS.auth;
 
 export const authRoutes: FastifyPluginAsync<RouteDeps> = async (app, { config, prisma, sessions, guards }) => {
   const cookieOptions: CookieSerializeOptions = {

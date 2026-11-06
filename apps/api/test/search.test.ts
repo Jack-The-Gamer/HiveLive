@@ -170,4 +170,12 @@ describe("search", () => {
     const res = await ctx.app.inject({ method: "GET", url: "/api/v1/search?q=night" });
     expect(res.statusCode).toBe(401);
   });
+
+  it("limits how often one client can search, so indexers don't ban the server", async () => {
+    await addIndexer("Indexer A", "key-a");
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i++) statuses.push((await search("q=night")).statusCode);
+    expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
+    expect(statuses[30]).toBe(429);
+  });
 });

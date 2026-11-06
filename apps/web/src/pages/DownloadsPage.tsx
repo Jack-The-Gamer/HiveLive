@@ -30,7 +30,7 @@ function addedWhen(iso: string): string {
   return age === "today" ? "today" : `${age} ago`;
 }
 
-function DownloadRow({ d }: { d: DownloadView }) {
+function DownloadRow({ d, canManage }: { d: DownloadView; canManage: boolean }) {
   const pause = usePauseDownload();
   const resume = useResumeDownload();
   const remove = useRemoveDownload();
@@ -40,7 +40,7 @@ function DownloadRow({ d }: { d: DownloadView }) {
   const pct = Math.round(d.progress * 1000) / 10;
   const error = pause.error ?? resume.error ?? remove.error ?? organize.error;
   // A finished download whose organizing failed (e.g. missing path mapping) can be retried.
-  const canRetryOrganize = d.status === "FAILED" && d.progress >= 1;
+  const canRetryOrganize = canManage && d.status === "FAILED" && d.progress >= 1;
 
   return (
     <li className="space-y-2.5 py-4">
@@ -62,6 +62,8 @@ function DownloadRow({ d }: { d: DownloadView }) {
           </p>
         </div>
 
+        {/* Only the person who added it, or an admin, can change it (the API checks too). */}
+        {canManage && (
         <div className="flex shrink-0 items-center gap-1">
           {(d.status === "DOWNLOADING" || d.status === "QUEUED") && (
             <button
@@ -98,6 +100,7 @@ function DownloadRow({ d }: { d: DownloadView }) {
             <Trash2 className="size-4" />
           </button>
         </div>
+        )}
       </div>
 
       <div
@@ -134,7 +137,7 @@ function DownloadRow({ d }: { d: DownloadView }) {
       )}
       {error && <FormAlert>{error.message}</FormAlert>}
 
-      {confirming && (
+      {canManage && confirming && (
         <div className="flex flex-wrap items-center justify-end gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-sm">
           <span className="mr-auto text-zinc-400">Remove from HiveLive and the download client?</span>
           <Button variant="ghost" className="px-3 py-1.5" onClick={() => setConfirming(false)}>
@@ -208,7 +211,7 @@ export function DownloadsPage() {
       {downloads && downloads.length > 0 && (
         <ul className="divide-y divide-zinc-800" aria-live="polite">
           {downloads.map((d) => (
-            <DownloadRow key={d.id} d={d} />
+            <DownloadRow key={d.id} d={d} canManage={user?.role === "ADMIN" || user?.username === d.addedBy} />
           ))}
         </ul>
       )}
