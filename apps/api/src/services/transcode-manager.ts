@@ -24,6 +24,17 @@ interface Session {
   waitMs: number;
 }
 
+interface CreateOptions {
+  userId: string;
+  mediaFileId: string;
+  path: string;
+  probe: MediaProbe;
+  decision: PlaybackDecision;
+  startSecs: number;
+  /** Longer for slow sources, such as a torrent that's still downloading. Default 30 s. */
+  waitMs?: number;
+}
+
 const FILE_NAME = /^(index\.m3u8|init\.mp4|seg_\d{5}\.m4s)$/;
 /** Stop FFmpeg (but keep what it wrote) when nobody has asked for this stream in a while... */
 const STOP_IDLE_MS = 2 * 60_000;
@@ -47,6 +58,12 @@ export function copySeekTarget(requested: number, keyframe: number, copy: boolea
  */
 export class TranscodeManager {
   private readonly sessions = new Map<string, Session>();
+  /**
+   * Conversions being set up (probing keyframes, spawning FFmpeg), by user and file. They hold a slot, so
+   * requests arriving together can't overshoot the limit. A newer request for the same user and file takes
+   * over the slot, and the older one gives up.
+   */
+  private readonly starting = new Map<string, symbol>();
   private readonly reaper: NodeJS.Timeout;
 
   constructor(
@@ -60,27 +77,43 @@ export class TranscodeManager {
     return [...this.sessions.values()].filter((s) => s.proc && s.exitCode === null);
   }
 
-  async create(opts: {
-    userId: string;
-    mediaFileId: string;
-    path: string;
-    probe: MediaProbe;
-    decision: PlaybackDecision;
-    startSecs: number;
-    /** Longer for slow sources, such as a torrent that's still downloading. Default 30 s. */
-    waitMs?: number;
-  }): Promise<StreamSessionView> {
+  async create(opts: CreateOptions): Promise<StreamSessionView> {
+    // Everything up to the reservation is synchronous: two requests can't both see a free slot.
+    const key = `${opts.userId}:${opts.mediaFileId}`;
+    const token = Symbol(key);
     // One stream per user and file: replace an older one (seeking, switching audio).
-    for (const s of this.sessions.values()) {
-      if (s.userId === opts.userId && s.mediaFileId === opts.mediaFileId) await this.destroy(s.id);
-    }
-    if (this.running().length >= this.deps.maxSessions) {
-      const idle = this.running().sort((a, b) => a.lastAccess - b.lastAccess)[0]!;
-      if (Date.now() - idle.lastAccess < 15_000) {
+    const stopping = [...this.sessions.values()]
+      .filter((s) => s.userId === opts.userId && s.mediaFileId === opts.mediaFileId)
+      .map((s) => this.destroy(s.id));
+    const otherStarting = this.starting.size - (this.starting.has(key) ? 1 : 0);
+    if (this.running().length + otherStarting >= this.deps.maxSessions) {
+      const idle = this.running().sort((a, b) => a.lastAccess - b.lastAccess)[0];
+      if (!idle || Date.now() - idle.lastAccess < 15_000) {
         throw new HttpError(503, "TOO_MANY_STREAMS", "The server is already converting as many videos as it can. Try again shortly.");
       }
-      await this.destroy(idle.id);
+      stopping.push(this.destroy(idle.id));
     }
+    this.starting.set(key, token);
+    try {
+      return await this.start(opts, key, token, stopping);
+    } finally {
+      if (this.starting.get(key) === token) this.starting.delete(key);
+    }
+  }
+
+  private async start(
+    opts: CreateOptions,
+    key: string,
+    token: symbol,
+    stopping: Promise<void>[],
+  ): Promise<StreamSessionView> {
+    const replaced = () => {
+      if (this.starting.get(key) !== token) {
+        throw new HttpError(409, "STREAM_REPLACED", "A newer stream of this file was started");
+      }
+    };
+    await Promise.all(stopping);
+    replaced();
 
     // A copied video stream can only start on a keyframe; tell the player exactly where.
     const startSecs =
@@ -92,6 +125,7 @@ export class TranscodeManager {
     const dir = join(this.deps.cacheRoot, "transcode", id);
     const transcoding = opts.decision.video !== "copy";
     const hw = transcoding ? ((await this.deps.hardware?.current()) ?? null) : null;
+    replaced();
     const spawn = (withHw: HwAccel | null) =>
       startHls({
         input: opts.path,
@@ -102,6 +136,11 @@ export class TranscodeManager {
         hw: withHw,
       });
     const proc = await spawn(hw);
+    if (this.starting.get(key) !== token) {
+      proc.kill("SIGKILL");
+      setTimeout(() => void rm(dir, { recursive: true, force: true }).catch(() => {}), 100);
+      replaced();
+    }
     const view: StreamSessionView = {
       id,
       mode: opts.decision.mode === "transcode" ? "transcode" : "remux",

@@ -31,7 +31,8 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - a [NAS guide](docs/nas.md) for Synology, Unraid and TrueNAS SCALE
 - **Phase 6 (hardening), in progress:**
   - done: dependency audit in CI, a route-by-route permission test, cross-site request and socket protection, rate limits on searches, downloads, conversions and subtitles. See [docs/security.md](docs/security.md).
-  - next: load-testing conversions, end-to-end tests (Playwright), an accessibility pass
+  - done: load tests for conversions running at once, and `pnpm bench:transcodes` to find how many this machine can handle
+  - next: end-to-end tests (Playwright), an accessibility pass
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
@@ -180,6 +181,7 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 | `pnpm test:lite` | API, worker and runtime tests in lite mode (PGlite in memory, no Redis); needs no Docker |
 | `pnpm lite` / `pnpm dev:lite` | Run lite mode (see [Lite mode](#lite-mode-one-container)) |
 | `pnpm test:linux` | All tests in a Linux container with FFmpeg, against the dev Postgres/Redis (needs `pnpm db:up`). Handy on Windows/macOS, or without a local FFmpeg; pass other pnpm args to run something else, e.g. `pnpm test:linux typecheck` |
+| `pnpm bench:transcodes` | How many videos this machine can convert at once (see [How many conversions at once](#how-many-conversions-at-once)) |
 | `pnpm db:migrate` | Create/apply a migration after editing `packages/db/prisma/schema.prisma` |
 | `pnpm db:studio` | Browse the database in Prisma Studio |
 | `pnpm db:down` | Stop the Docker containers (data is kept in volumes) |
@@ -339,13 +341,29 @@ Downloads are shared across the household: every signed-in user sees all of them
 **Playback:** the player checks what this browser can decode and picks the lightest option (shown as a badge in the controls; hover it for the reason):
 - **Direct play:** MP4/WebM files the browser handles stream as-is, with HTTP byte ranges.
 - **Repackaging / Converting audio:** the video stream is copied into HLS, and audio is converted to AAC if needed (e.g. AC-3, DTS). Used for MKV files and for switching audio tracks. Cheap on the CPU.
-- **Converting video:** anything else (10-bit H.264, HEVC in Firefox, old codecs) is transcoded to H.264 (8-bit, at most 1080p). `MAX_TRANSCODES` (default 3) limits how many run at once.
+- **Converting video:** anything else (10-bit H.264, HEVC in Firefox, old codecs) is transcoded to H.264 (8-bit, at most 1080p). `MAX_TRANSCODES` (default 3) limits how many run at once; another viewer gets "already converting as many videos as it can" until one ends or sits idle for 15 seconds. See [How many conversions at once](#how-many-conversions-at-once).
   - **On a GPU** when there is one: NVIDIA (NVENC), Intel (Quick Sync), Intel/AMD on Linux (VA-API), Apple (VideoToolbox) or AMD on Windows (AMF).
     - HiveLive tests each with a one-second encode at startup and uses the first that works. Set `HW_ACCEL` to choose (`none` for the CPU only), and `HW_ACCEL_DEVICE` for another VA-API device.
     - If a GPU conversion fails, it's redone on the CPU. After three failures in a row the GPU is left alone until restart.
   - **On the CPU** otherwise (libx264). The player warns when it's converting video above 1080p this way, since a slow server may not keep up.
   - **Settings → Playback** shows the FFmpeg version and the encoder in use. The player's status badge names it too.
 - Conversions are written to `CACHE_ROOT/transcode` and deleted 30 minutes after the last viewer leaves. Seeking past what's converted restarts the conversion from there.
+
+### How many conversions at once
+
+`pnpm bench:transcodes` runs 1, 2, 3… conversions side by side, with the same encoder and settings as playback, and says how many keep running at least 1.5× faster than playback. Use that for `MAX_TRANSCODES`. It makes a 1080p test video; real films (especially 4K or HEVC) are harder, so pass one of yours with `--file`. Other options: `--max 6`, `--seconds 15`, and `--hw` to try another encoder (same values as `HW_ACCEL`).
+
+With Docker, run it inside the container:
+
+```bash
+docker compose -f docker/docker-compose.yml exec -w /app/apps/api api node --import tsx src/bench-transcodes.ts --file /data/media/Movies/Some.Film.mkv
+```
+
+```bash
+docker compose -f docker/docker-compose.lite.yml exec hivelive node --import tsx ../api/src/bench-transcodes.ts
+```
+
+For example, a desktop with an NVIDIA GPU kept 4 conversions of the test video above 4× playback speed on NVENC, and 4 above 2.7× on its 16-thread CPU.
 
 ## Layout
 

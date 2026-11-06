@@ -134,7 +134,8 @@ standard), then restart:
 
 - Use lite mode.
 - Set `MAX_TRANSCODES=1` and `MAX_PREVIEWS=1` in `docker/.env`, so one conversion or stream can't starve the
-  rest.
+  rest. To find what the NAS can really manage, run the conversion benchmark in the container
+  (README → [How many conversions at once](../README.md#how-many-conversions-at-once)).
 - Turn on hardware acceleration if the NAS has a GPU.
 
 ## 8. Updates and backups

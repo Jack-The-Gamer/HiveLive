@@ -1,7 +1,7 @@
 import type Hls from "hls.js";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import type { BrowserCaps, PlaybackDecision, PlaybackSupport, StreamSessionView, SubtitleTrackView } from "@hivelive/shared";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import { detectCaps } from "../../lib/capabilities";
 import { PlayerControls } from "./PlayerControls";
 
@@ -80,6 +80,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const sessionRef = useRef<string | null>(null);
+  /** Counts loads; a load that finishes after a newer one started (quick seeks) is dropped. */
+  const loadSeq = useRef(0);
   // The latest source, for callbacks that outlive a render (its key decides when to restart).
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -105,6 +107,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       const video = videoRef.current;
       const src = sourceRef.current;
       if (!video) return;
+      const seq = ++loadSeq.current;
+      const stale = () => seq !== loadSeq.current;
       const wasPlaying = !started.current || !video.paused;
       started.current = true;
       setBusy(true);
@@ -117,11 +121,18 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
           setActive({ kind: "direct", url: video.src });
           video.currentTime = at;
         } else {
-          const session = await src.createSession(detectCaps(), { startSecs: at, audioIndex: wantAudio });
+          const create = () => src.createSession(detectCaps(), { startSecs: at, audioIndex: wantAudio });
+          // An older request that reached the server later took over: ask once more, which replaces it.
+          const session = await create().catch((err: unknown) => {
+            if (err instanceof ApiError && err.code === "STREAM_REPLACED" && !stale()) return create();
+            throw err;
+          });
+          if (stale()) return void api.streams.stop(session.id);
           sessionRef.current = session.id;
           setOffset(session.startSecs);
           setActive({ kind: "hls", session });
           const { default: HlsLib } = await import("hls.js"); // only downloaded when a file needs converting
+          if (stale()) return;
           if (HlsLib.isSupported()) {
             // The playlist appears once FFmpeg has written its first segment; from a torrent that can take a while.
             const firstByteMs = src.slow ? 130_000 : 40_000;
@@ -153,9 +164,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         }
         if (wasPlaying) await video.play().catch(() => {});
       } catch (err) {
-        onError(err instanceof Error ? err.message : "Couldn't start playback");
+        // A newer load replaced this one (the server answers STREAM_REPLACED): not an error.
+        if (!stale()) onError(err instanceof Error ? err.message : "Couldn't start playback");
       } finally {
-        setBusy(false);
+        if (!stale()) setBusy(false);
       }
     },
     [onError, stopSession],
@@ -168,7 +180,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     const at = sourceRef.current.startAt ?? 0;
     if (d && d.mode !== "direct" && sourceRef.current.support.conversionAvailable) void load("hls", at, null);
     else void load("direct", at, null);
-    return stopSession;
+    return () => {
+      loadSeq.current++; // a load still in flight mustn't attach after this
+      stopSession();
+    };
   }, [source.key]);
 
   // Switching audio track: back to direct play for the default track if that's how we started, otherwise a session.

@@ -29,7 +29,8 @@
     "mock:qbittorrent": "node scripts/mock-qbittorrent.mjs",
     "mock:metadata": "node scripts/mock-metadata.mjs",
     "mock:seeder": "node scripts/mock-seeder.mjs",
-    "mock:transmission": "node scripts/mock-transmission.mjs"
+    "mock:transmission": "node scripts/mock-transmission.mjs",
+    "bench:transcodes": "pnpm --filter @hivelive/api bench:transcodes"
   },
   "devDependencies": {
     "@types/node": "^24.7.2",
