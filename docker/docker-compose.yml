@@ -33,6 +33,8 @@ x-server: &server
     NEW_EPISODE_CHECK_HOURS: ${NEW_EPISODE_CHECK_HOURS:-6}
     # Video conversion on a GPU: auto, none, nvenc, qsv, vaapi, videotoolbox or amf. See README → Hardware acceleration.
     HW_ACCEL: ${HW_ACCEL:-auto}
+    # Video conversions at once (each uses a CPU core or more without a GPU).
+    MAX_TRANSCODES: ${MAX_TRANSCODES:-3}
     HIVELIVE_PUBLIC_URL: ${HIVELIVE_PUBLIC_URL:-}
     TZ: ${TZ:-UTC}
   volumes:

@@ -23,9 +23,12 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - resume where you left off, Continue Watching, watched marks, Up next between episodes, and favorites
   - following shows, with new-episode notifications in the app and by webhook
   - recommendations on Discover ("Because you watched…", genre rows)
-- **Phase 5, in progress:**
-  - done: Transmission as a second download client; plugins for indexers and notification channels; hardware-accelerated conversion; lite mode (one container, no Postgres or Redis)
-  - next: NAS docs
+- **Phase 5 is complete:**
+  - Transmission as a second download client
+  - plugins for indexers and notification channels
+  - hardware-accelerated conversion
+  - lite mode (one container, no Postgres or Redis)
+  - a [NAS guide](docs/nas.md) for Synology, Unraid and TrueNAS SCALE
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
@@ -36,7 +39,7 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
 You need Docker:
 - **Windows and macOS:** Docker Desktop.
 - **Linux:** Docker Engine with the Compose plugin.
-- **NAS:** Synology Container Manager, Unraid or TrueNAS SCALE.
+- **NAS:** Synology Container Manager, Unraid or TrueNAS SCALE. See the **[NAS guide](docs/nas.md)** for folders, permissions (`PUID`/`PGID`), GPUs and backups on each.
 
 The commands are the same in PowerShell, cmd, bash and zsh.
 
@@ -109,7 +112,7 @@ Everything in one process: the API, the worker and the web app. The database is 
 docker compose -f docker/docker-compose.lite.yml up -d --build
 ```
 
-Then open http://localhost:8080 and create the admin account.
+Then open http://localhost:8080 and create the admin account. On a NAS, see the [NAS guide](docs/nas.md) first.
 - **Settings:** none are required. It reads `docker/.env` if there is one, with the same `HIVELIVE_DATA`, `PUID`/`PGID`, `HIVELIVE_BIND`, `HIVELIVE_PORT`, `HW_ACCEL` and `EXTRA_PACKAGES` as the standard setup. Download clients, hardlinks and hardware acceleration work the same way (the GPU lines are under the `hivelive` service).
 - **The data folder** holds everything: `db/` (the database), `media/`, `downloads/`, `cache/`, `plugins/`, `sessions.json` (who's signed in), and `master.key`.
 - **`master.key`** is created on first start and decrypts your stored API keys and passwords. Back it up with the rest. To use your own key instead, set `HIVELIVE_MASTER_KEY`.
