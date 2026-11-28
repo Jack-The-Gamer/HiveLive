@@ -1,50 +1,12 @@
-# HiveLive production stack (blueprint §13). Works the same on Linux, macOS and Windows (Docker Desktop),
-# and on NAS systems with Docker Compose (Synology, Unraid, TrueNAS SCALE).
+# HiveLive with a Postgres server (blueprint §13): recommended for several people at once and big libraries.
+# Works the same on Linux, macOS and Windows (Docker Desktop), and on NAS systems with Docker Compose
+# (Synology, Unraid, TrueNAS SCALE). For one container without Postgres, see docker-compose.lite.yml.
 #
 #   cp docker/.env.example docker/.env     # then fill in the two secrets (see README)
 #   docker compose -f docker/docker-compose.yml up -d --build
 #
 # Then open http://localhost:8080 (or HIVELIVE_PORT).
 name: hivelive
-
-x-server: &server
-  build:
-    context: ..
-    dockerfile: docker/Dockerfile.server
-    args:
-      # e.g. mesa-va-drivers for AMD GPUs (Intel's driver is already included).
-      EXTRA_PACKAGES: ${EXTRA_PACKAGES:-}
-  image: hivelive-server:local
-  restart: unless-stopped
-  # Files HiveLive writes into the data folder are owned by this user (match your NAS/host user).
-  user: "${PUID:-1000}:${PGID:-1000}"
-  environment:
-    DATABASE_URL: postgresql://hivelive:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/.env}@postgres:5432/hivelive
-    REDIS_URL: redis://redis:6379
-    HIVELIVE_MASTER_KEY: ${HIVELIVE_MASTER_KEY:?Set HIVELIVE_MASTER_KEY in docker/.env}
-    # Only the web container can reach the API, so trusting its X-Forwarded-For is safe.
-    TRUST_PROXY: "true"
-    # Login cookies are marked Secure only when you serve HiveLive over HTTPS.
-    SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
-    # Streaming while downloading (Settings → Streaming): streams at once, and the port for incoming peers.
-    MAX_PREVIEWS: ${MAX_PREVIEWS:-2}
-    PREVIEW_TORRENT_PORT: ${PREVIEW_TORRENT_PORT:-0}
-    # New-episode notifications: check interval, and HiveLive's address for links in webhook messages.
-    NEW_EPISODE_CHECK_HOURS: ${NEW_EPISODE_CHECK_HOURS:-6}
-    # Video conversion on a GPU: auto, none, nvenc, qsv, vaapi, videotoolbox or amf. See README → Hardware acceleration.
-    HW_ACCEL: ${HW_ACCEL:-auto}
-    # Video conversions at once (each uses a CPU core or more without a GPU).
-    MAX_TRANSCODES: ${MAX_TRANSCODES:-3}
-    HIVELIVE_PUBLIC_URL: ${HIVELIVE_PUBLIC_URL:-}
-    TZ: ${TZ:-UTC}
-  volumes:
-    # One folder for both media/ and downloads/: hardlinks only work within a single mount.
-    - ${HIVELIVE_DATA:-./hivelive-data}:/data
-  depends_on:
-    postgres:
-      condition: service_healthy
-    redis:
-      condition: service_healthy
 
 services:
   postgres:
@@ -62,20 +24,49 @@ services:
       timeout: 3s
       retries: 20
 
-  redis:
-    image: redis:7-alpine
+  # The API, the worker and the web app in one process. It applies database migrations on start.
+  hivelive:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        # e.g. mesa-va-drivers for AMD GPUs (Intel's driver is already included).
+        EXTRA_PACKAGES: ${EXTRA_PACKAGES:-}
+    image: hivelive:local
     restart: unless-stopped
+    # Files HiveLive writes into the data folder are owned by this user (match your NAS/host user).
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      DATABASE_URL: postgresql://hivelive:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/.env}@postgres:5432/hivelive
+      HIVELIVE_MASTER_KEY: ${HIVELIVE_MASTER_KEY:?Set HIVELIVE_MASTER_KEY in docker/.env}
+      # Login cookies are marked Secure only when you serve HiveLive over HTTPS.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      # Set to "true" only behind a reverse proxy (it then trusts X-Forwarded-For for client IPs).
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # Streaming while downloading (Settings → Streaming): streams at once. TORRENT_PORT: the port for incoming
+      # peers, for streaming and the built-in download client (0 = a random one, outgoing connections only).
+      MAX_PREVIEWS: ${MAX_PREVIEWS:-2}
+      TORRENT_PORT: ${TORRENT_PORT:-${PREVIEW_TORRENT_PORT:-0}}
+      # New-episode notifications: check interval, and HiveLive's address for links in webhook messages.
+      NEW_EPISODE_CHECK_HOURS: ${NEW_EPISODE_CHECK_HOURS:-6}
+      # Video conversion on a GPU: auto, none, nvenc, qsv, vaapi, videotoolbox or amf. See README → Hardware acceleration.
+      HW_ACCEL: ${HW_ACCEL:-auto}
+      # Video conversions at once (each uses a CPU core or more without a GPU).
+      MAX_TRANSCODES: ${MAX_TRANSCODES:-3}
+      HIVELIVE_PUBLIC_URL: ${HIVELIVE_PUBLIC_URL:-}
+      TZ: ${TZ:-UTC}
     volumes:
-      - redisdata:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
-  api:
-    <<: *server
-    command: ["sh", "/app/docker/start-api.sh"]
+      # One folder for media/ and downloads/: hardlinks only work within a single mount.
+      - ${HIVELIVE_DATA:-./hivelive-data}:/data
+    ports:
+      # Localhost only by default (blueprint §12). Set HIVELIVE_BIND=0.0.0.0 to reach it from other devices.
+      - "${HIVELIVE_BIND:-127.0.0.1}:${HIVELIVE_PORT:-8080}:3000"
+      # Optional: accept incoming peers (better for seeding). Set TORRENT_PORT=6890 in docker/.env too.
+      # - "6890:6890"
+      # - "6890:6890/udp"
+    depends_on:
+      postgres:
+        condition: service_healthy
     # Optional: hardware-accelerated conversion (README → Hardware acceleration). Intel/AMD (VA-API):
     # devices:
     #   - /dev/dri:/dev/dri
@@ -89,32 +80,6 @@ services:
     #         - driver: nvidia
     #           count: 1
     #           capabilities: [gpu, video]
-    # Optional: accept incoming peers while streaming. Set PREVIEW_TORRENT_PORT=6890 in docker/.env too.
-    # ports:
-    #   - "6890:6890"
-    #   - "6890:6890/udp"
-
-  worker:
-    <<: *server
-    command: ["sh", "/app/docker/start-worker.sh"]
-    healthcheck:
-      disable: true
-    depends_on:
-      api:
-        condition: service_healthy # the API applies database migrations first
-
-  web:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.web
-    image: hivelive-web:local
-    restart: unless-stopped
-    ports:
-      # Localhost only by default (blueprint §12). Set HIVELIVE_BIND=0.0.0.0 to reach it from other devices.
-      - "${HIVELIVE_BIND:-127.0.0.1}:${HIVELIVE_PORT:-8080}:80"
-    depends_on:
-      api:
-        condition: service_healthy
 
   # Optional: qBittorrent in the same stack. Uncomment, then in HiveLive's Settings use
   # URL http://qbittorrent:8080 and save path /data/downloads (no path mapping needed).
@@ -136,4 +101,3 @@ services:
 
 volumes:
   pgdata:
-  redisdata:

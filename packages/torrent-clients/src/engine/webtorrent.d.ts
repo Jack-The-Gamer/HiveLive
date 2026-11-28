@@ -26,6 +26,8 @@ declare module "webtorrent" {
     deselect?: boolean;
     destroyStoreOnDestroy?: boolean;
     strategy?: "sequential" | "rarest";
+    /** Pieces already on disk (from an earlier run): they aren't checked again. */
+    bitfield?: Uint8Array;
   }
 
   export interface TorrentFile {
@@ -52,8 +54,16 @@ declare module "webtorrent" {
     destroyed: boolean;
     downloadSpeed: number;
     uploadSpeed: number;
+    /** 0..1 */
+    progress: number;
+    /** Bytes uploaded since this torrent was added (this run). */
+    uploaded: number;
+    /** Milliseconds, Infinity when unknown. */
+    timeRemaining: number;
+    /** The .torrent file, once the metadata is known. */
+    torrentFile: Uint8Array | null;
     numPeers: number;
-    bitfield: { get(index: number): boolean } | null;
+    bitfield: { get(index: number): boolean; buffer: Uint8Array } | null;
     pieces: unknown[];
     addPeer(addr: string): boolean;
     deselect(start: number, end: number): void;
@@ -67,6 +77,9 @@ declare module "webtorrent" {
     destroyed: boolean;
     add(torrentId: string | Uint8Array, opts?: AddOptions): Torrent;
     get(torrentId: string): Promise<Torrent | null>;
+    /** Bytes per second for the whole client; -1 turns the limit off. */
+    throttleDownload(rate: number): void;
+    throttleUpload(rate: number): void;
     destroy(cb?: (err?: Error) => void): void;
   }
 }

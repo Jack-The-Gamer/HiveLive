@@ -1,5 +1,5 @@
 // HiveLive database schema (blueprint §6).
-// Login sessions live in Redis (blueprint §12), so there is no Session table.
+// Login sessions live in KvEntry (the runtime's key-value store; blueprint §12), so there is no Session table.
 
 datasource db {
   provider = "postgresql"
@@ -79,8 +79,9 @@ model IndexerConfig {
 
 model DownloadClientConfig {
   id          String   @id @default(cuid())
-  /// "qbittorrent" | "transmission"
+  /// "builtin" | "qbittorrent" | "transmission". With no row, the built-in client is used (when available).
   type        String
+  /// Empty for the built-in client.
   baseUrl     String
   usernameEnc String?
   passwordEnc String?
@@ -89,8 +90,33 @@ model DownloadClientConfig {
   /// Path mapping: the client reports remotePath/..., HiveLive opens localPath/...
   remotePath  String?
   localPath   String?
+  /// Built-in client only: speed limits in KiB/s; null = unlimited.
+  downloadLimitKib Int?
+  uploadLimitKib   Int?
   isDefault   Boolean  @default(true)
   updatedAt   DateTime @default(now()) @updatedAt
+}
+
+/// A torrent in HiveLive's built-in download client, saved so it carries on after a restart without
+/// re-downloading or re-checking its files. The DownloadJob row is the user-facing side; this is the engine's.
+model BuiltinTorrent {
+  infoHash       String   @id
+  /// Where it was added from: a magnet link, or the .torrent file (base64). Encrypted, like DownloadJob.source.
+  sourceEnc      String
+  /// The .torrent file once known (base64, encrypted), so a magnet needn't wait for peers again.
+  torrentFileEnc String?
+  name           String
+  /// Folder its files live in (absolute); the torrent's own folder or file is inside it.
+  path           String
+  sizeBytes      BigInt   @default(0)
+  progress       Float    @default(0)
+  /// Which pieces are already on disk (WebTorrent's bitfield), so restarts skip re-checking them.
+  bitfield       Bytes?
+  paused         Boolean  @default(false)
+  uploadedBytes  BigInt   @default(0)
+  tags           String[]
+  addedAt        DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model LibraryItem {
@@ -335,7 +361,7 @@ model Plugin {
   updatedAt   DateTime  @updatedAt
 }
 
-/// Background jobs when HiveLive runs as a single process without Redis (lite mode). With Redis, BullMQ keeps them.
+/// Background jobs (the runtime's DbJobs): organize, enrich, probe, scheduled checks.
 model BackgroundJob {
   id           String              @id @default(cuid())
   queue        String
@@ -354,6 +380,16 @@ model BackgroundJob {
 
   @@index([queue, status, runAt])
   @@index([schedulerId])
+}
+
+/// Short-lived shared state (the runtime's DbStore): sessions, caches and rate-limit counters.
+model KvEntry {
+  key       String  @id
+  value     String
+  /// Milliseconds since 1970 (UTC); null = never expires. A number, so expiry checks never depend on time zones.
+  expiresAt BigInt?
+
+  @@index([expiresAt])
 }
 
 enum BackgroundJobStatus {

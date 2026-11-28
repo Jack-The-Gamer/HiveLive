@@ -8,8 +8,6 @@
     ".": "./src/start.ts"
   },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
@@ -17,13 +15,13 @@
     "@hivelive/db": "workspace:*",
     "@hivelive/media": "workspace:*",
     "@hivelive/metadata-adapters": "workspace:*",
-    "@hivelive/shared": "workspace:*",
-    "@hivelive/torrent-clients": "workspace:*",
-    "tsx": "^4.20.6",
     "@hivelive/plugins": "workspace:*",
-    "@hivelive/runtime": "workspace:*"
+    "@hivelive/runtime": "workspace:*",
+    "@hivelive/shared": "workspace:*",
+    "@hivelive/torrent-clients": "workspace:*"
   },
   "devDependencies": {
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "webtorrent": "^3.0.21"
   }
 }

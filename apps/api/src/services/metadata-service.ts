@@ -76,7 +76,7 @@ export class MetadataService {
     });
     if (pending.length) {
       await this.deps.enrichQueue.addBulk(
-        pending.map((i) => ({ name: "enrich", data: { libraryItemId: i.id }, opts: { removeOnComplete: 100, removeOnFail: 100 } })),
+        pending.map((i) => ({ name: "enrich", data: { libraryItemId: i.id } })),
       );
     }
     return { queued: pending.length };
@@ -98,6 +98,6 @@ export class MetadataService {
   async refresh(itemId: string): Promise<void> {
     const exists = await this.deps.prisma.libraryItem.count({ where: { id: itemId } });
     if (!exists) throw new HttpError(404, "NOT_FOUND", "That title isn't in the library");
-    await this.deps.enrichQueue.add("enrich", { libraryItemId: itemId }, { removeOnComplete: 100, removeOnFail: 100 });
+    await this.deps.enrichQueue.add("enrich", { libraryItemId: itemId });
   }
 }

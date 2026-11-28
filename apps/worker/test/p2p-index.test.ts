@@ -1,13 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createPrismaClient, saveP2pSettings } from "@hivelive/db";
-import { createTestKv, testDatabaseUrl } from "@hivelive/runtime/testing";
+import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { loadWorkspaceEnv, SecretBox } from "@hivelive/shared/node";
 import type { TorrentClient, TorrentInfo } from "@hivelive/torrent-clients";
 import { syncP2pIndex } from "../src/p2p-sync.js";
 
 loadWorkspaceEnv();
 const prisma = createPrismaClient(testDatabaseUrl());
-const kv = createTestKv();
+const { kv } = createTestRuntime(prisma);
 const secrets = new SecretBox(Buffer.alloc(32, 9));
 const infoHash = "e".repeat(40);
 

@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { BackgroundJob, Prisma, PrismaClient } from "@hivelive/db";
-import type { JobBackend, JobOptions, JobProcessor, JobQueue, JobWorkerOptions } from "./jobs.js";
+import type { JobBackend, JobProcessor, JobQueue, JobWorkerOptions } from "./jobs.js";
 
 export interface DbJobsOptions {
   /** How often idle workers look for due jobs (new jobs added in this process start at once). Default 1s. */
@@ -10,9 +10,9 @@ export interface DbJobsOptions {
 }
 
 /**
- * Lite mode's job queue: jobs are rows in BackgroundJob, so they survive restarts without Redis. Meant for one
- * process (lite mode runs the API and worker together); claiming is a conditional update, so two processes
- * sharing a database still never run the same job twice.
+ * HiveLive's job queue: jobs are rows in BackgroundJob, so they survive restarts. Claiming is a conditional
+ * update, so an API and a worker running as separate processes on one database never run the same job twice.
+ * Jobs added in this process start at once; ones added by another process are found by polling (pollMs).
  */
 export class DbJobs implements JobBackend {
   private readonly added = new EventEmitter();
@@ -29,7 +29,7 @@ export class DbJobs implements JobBackend {
   queue<T>(name: string): JobQueue<T> {
     const { prisma } = this;
     return {
-      add: async (jobName: string, data: T, _opts?: JobOptions) => {
+      add: async (jobName: string, data: T) => {
         await prisma.backgroundJob.create({ data: { queue: name, name: jobName, data: data as Prisma.InputJsonValue } });
         this.added.emit(name);
       },
@@ -157,12 +157,12 @@ export class DbJobs implements JobBackend {
     });
   }
 
-  async schedule<T>(queue: string, schedulerId: string, everyMs: number, job: { name: string; data: T; opts?: JobOptions }) {
+  async schedule<T>(queue: string, schedulerId: string, everyMs: number, job: { name: string; data: T }) {
     const everySeconds = Math.max(1, Math.round(everyMs / 1000));
     const data = job.data as Prisma.InputJsonValue;
     const existing = await this.prisma.backgroundJob.findMany({ where: { schedulerId, status: { in: ["WAITING", "ACTIVE"] } } });
     if (!existing.length) {
-      // Like BullMQ, a new schedule runs once straight away.
+      // A new schedule runs once straight away.
       await this.prisma.backgroundJob.create({ data: { queue, name: job.name, data, schedulerId, everySeconds } });
       this.added.emit(queue);
       return;

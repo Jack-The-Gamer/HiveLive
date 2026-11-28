@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./preview": "./src/preview/index.ts"
+    "./engine": "./src/engine/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

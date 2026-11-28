@@ -8,7 +8,7 @@ import {
 } from "@hivelive/db";
 import { ACTIVE_DOWNLOAD_STATUSES } from "@hivelive/shared";
 import { publishEvent, type SecretBox } from "@hivelive/shared/node";
-import { clientFromStoredConfig, type TorrentClient, type TorrentInfo } from "@hivelive/torrent-clients";
+import { resolveClient, type BuiltinClient, type TorrentClient, type TorrentInfo } from "@hivelive/torrent-clients";
 
 /** How long a torrent may be missing from the client (e.g. still fetching a .torrent URL) before we call it lost. */
 const MISSING_GRACE_MS = 60_000;
@@ -18,6 +18,8 @@ export interface DownloadSyncDeps {
   events: EventPublisher;
   secrets: SecretBox;
   intervalMs?: number;
+  /** This process's built-in download client, used when no other client is saved. */
+  builtin?: BuiltinClient | null;
   log?: Pick<Console, "info" | "error">;
   /** Called once when a download finishes (organizing into the library hooks in here). */
   onCompleted?: (job: DownloadJob) => Promise<void>;
@@ -68,15 +70,14 @@ function changed(job: DownloadJob, u: JobUpdate): boolean {
  */
 export function createDownloadSync(deps: DownloadSyncDeps) {
   const { prisma, events, secrets, log = console } = deps;
-  let cached: { key: string; client: TorrentClient } | null = null;
+  let cached: { key: string; client: TorrentClient | null } | null = null;
   let lastError: string | null = null;
   let running = false;
 
   async function clientFor(): Promise<TorrentClient | null> {
     const config = await prisma.downloadClientConfig.findFirst({ where: { isDefault: true } });
-    if (!config) return null;
-    const key = `${config.id}:${config.updatedAt.getTime()}`;
-    if (cached?.key !== key) cached = { key, client: clientFromStoredConfig(config, (s) => secrets.decrypt(s)) };
+    const key = config ? `${config.id}:${config.updatedAt.getTime()}` : "none";
+    if (cached?.key !== key) cached = { key, client: resolveClient(config, (s) => secrets.decrypt(s), deps.builtin ?? null) };
     return cached.client;
   }
 

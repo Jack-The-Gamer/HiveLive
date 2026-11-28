@@ -56,6 +56,9 @@ test("settings: connect an indexer, the download client and TMDB", async () => {
   await expect(indexers.getByRole("listitem").filter({ hasText: "Mock indexer" })).toBeVisible();
 
   const client = page.getByRole("region", { name: "Download client" });
+  // The built-in client is the default; these tests use the mock qBittorrent.
+  await expect(client.getByLabel("Client")).toHaveValue("builtin");
+  await client.getByLabel("Client").selectOption({ label: "qBittorrent" });
   await client.getByLabel("qBittorrent Web UI URL").fill(qbittorrentUrl);
   await client.getByLabel("Username").fill(MOCK_QBIT_LOGIN.username);
   await client.getByLabel("Password").fill(MOCK_QBIT_LOGIN.password);

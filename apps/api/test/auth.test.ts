@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { testRuntimeIsLite } from "@hivelive/runtime/testing";
 import { createTestContext, type TestContext } from "./helpers.js";
 
 const AUTH = "/api/v1/auth";
@@ -30,12 +29,10 @@ function sessionCookie(res: { cookies: Array<{ name: string; value: string }> })
 }
 
 describe("health", () => {
-  it("reports database and redis as up", async () => {
+  it("reports the database as up", async () => {
     const res = await ctx.app.inject({ method: "GET", url: "/api/v1/health" });
     expect(res.statusCode).toBe(200);
-    // Lite mode has no Redis to report.
-    const checks = testRuntimeIsLite() ? { database: true } : { database: true, redis: true };
-    expect(res.json()).toEqual({ status: "ok", checks });
+    expect(res.json()).toEqual({ status: "ok", checks: { database: true } });
   });
 });
 

@@ -29,7 +29,7 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - Transmission as a second download client
   - plugins for indexers and notification channels
   - hardware-accelerated conversion
-  - lite mode (one container, no Postgres or Redis)
+  - lite mode (one container, no database server)
   - a [NAS guide](docs/nas.md) for Synology, Unraid and TrueNAS SCALE
 - **Phase 6 (hardening), done:**
   - done: dependency audit in CI, a route-by-route permission test, cross-site request and socket protection, rate limits on searches, downloads, conversions and subtitles. See [docs/security.md](docs/security.md).
@@ -37,10 +37,16 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - done: end-to-end tests in a real browser (Playwright): first-run setup, settings, search, download, library, playback and resume
   - an accessibility pass: automated WCAG checks on every page, keyboard use throughout, and the player's controls (see [Accessibility](#accessibility))
 - **P2P index** ([addendum 1](docs/blueprint-addendum-1-p2p-index.md)), optional and off by default. Settings → P2P index. See [P2P index](#p2p-index).
+- **One app** ([addendum 2](docs/blueprint-addendum-2-one-app.md)), so Docker, qBittorrent and Jackett/Prowlarr become optional:
+  - done: one process, no Redis (phase A)
+  - done: a [built-in download client](#the-built-in-download-client), used unless you choose qBittorrent or Transmission (phase B)
+  - next: installing indexer plugins from the browser, bundled FFmpeg, installers, and a first-run flow
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
-- **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
-- **[Lite mode](#lite-mode-one-container)** (`docker/docker-compose.lite.yml`): one container with no database server or Redis. For small NAS boxes and single-board computers, or to try HiveLive quickly.
+- **Standard** (`docker/docker-compose.yml`): HiveLive and Postgres containers. Recommended when several people use it at once, or for big libraries.
+- **[Lite mode](#lite-mode-one-container)** (`docker/docker-compose.lite.yml`): one container with no database server. For small NAS boxes and single-board computers, or to try HiveLive quickly.
+
+Both use the same image: HiveLive is one process running the API, the background worker and the web app.
 
 ## Install with Docker (recommended)
 
@@ -65,7 +71,7 @@ The commands are the same in PowerShell, cmd, bash and zsh.
      ```
 
 2. **Edit `docker/.env`:**
-   - `HIVELIVE_DATA` is the folder for your library. It holds `media/` (organized library) and `downloads/` (where qBittorrent should save). Examples: `D:/HiveLive` on Windows, `/Users/you/HiveLive` on macOS, `/volume1/hivelive` on Synology.
+   - `HIVELIVE_DATA` is the folder for your library. It holds `media/` (organized library) and `downloads/` (where downloads are saved). Examples: `D:/HiveLive` on Windows, `/Users/you/HiveLive` on macOS, `/volume1/hivelive` on Synology.
    - On Linux or a NAS, set `PUID`/`PGID` to the user that owns that folder (`id` shows them).
    - To use HiveLive from other devices, set `HIVELIVE_BIND=0.0.0.0`.
 
@@ -78,34 +84,34 @@ The commands are the same in PowerShell, cmd, bash and zsh.
 4. **Open** http://localhost:8080 (or your `HIVELIVE_PORT`) and create the admin account.
 
 **What runs:**
-- **`web`:** Caddy, serving the app and proxying `/api` and `/socket.io`.
-- **`api`:** applies database migrations on start.
-- **`worker`:** downloads, organizing, metadata and subtitles.
-- **Streaming while downloading** runs inside `api`. It connects to peers on its own (outgoing only by default). To also accept incoming peers, set `PREVIEW_TORRENT_PORT` in `docker/.env` and uncomment the matching `ports` lines under `api` in the compose file.
-- **`postgres`, `redis`:** internal only, never exposed.
+- **`hivelive`:** the web app, the API and the background work (downloads, organizing, metadata and subtitles). It applies database migrations on start.
+- **Downloads and streaming while downloading** run inside `hivelive`. It connects to peers on its own (outgoing only by default). To also accept incoming peers, which helps seeding, set `TORRENT_PORT` in `docker/.env` and uncomment the matching `ports` lines under `hivelive` in the compose file.
+- **`postgres`:** internal only, never exposed. Sessions and background jobs are kept there too.
 
-**Download client** (qBittorrent or Transmission):
+**Download client:** HiveLive downloads torrents itself, into `/data/downloads`, unless you choose qBittorrent or Transmission under **Settings → Download client** (see [the built-in download client](#the-built-in-download-client)). To use one of those:
 - **qBittorrent in the same compose file:** uncomment the `qbittorrent` service in it, then use `http://qbittorrent:8080` and save path `/data/downloads`.
 - **Elsewhere:** point it at the same `downloads/` folder, and add a path mapping in Settings if it reports different paths. For example, qBittorrent's `/downloads` is HiveLive's `/data/downloads`.
 - **Transmission:** choose it under **Settings → Download client** and use its remote-access address (usually `http://host:9091`). Turn on remote access in its preferences (or `rpc-enabled` in `settings.json`); if HiveLive runs on another machine, allow it in `rpc-whitelist` or turn on a username and password. HiveLive's tags become Transmission labels, which need Transmission 3.0 or newer.
 
 **Hardlinks:** keep `media/` and `downloads/` inside the one `HIVELIVE_DATA` folder. Hardlinks only work within a single mount, and otherwise every file gets copied.
 
-**Hardware acceleration:** video conversion uses a GPU when one is passed to the `api` container (see the commented lines under `api` in the compose file); otherwise it uses the CPU.
+**Hardware acceleration:** video conversion uses a GPU when one is passed to the `hivelive` container (see the commented lines under `hivelive` in the compose file); otherwise it uses the CPU.
 - **Intel (Quick Sync via VA-API):** uncomment `devices: /dev/dri` and add the render group to `group_add`. Find its number with `stat -c %g /dev/dri/renderD128` on the host. Intel's driver is in the image.
 - **AMD (VA-API):** the same, plus `EXTRA_PACKAGES=mesa-va-drivers` in `docker/.env`, then rebuild.
 - **NVIDIA (NVENC):** install the NVIDIA Container Toolkit on the host and uncomment the `deploy` block. On Windows, Docker Desktop with WSL 2 passes NVIDIA GPUs through the same way.
 - **Unraid / Synology:** pass `/dev/dri` (Intel/AMD) or the NVIDIA GPU to the container in the template, the same as for Plex or Jellyfin.
 - **Checking it:** **Settings → Playback** shows which encoder is used, and why the others were skipped.
 
-**HTTPS:** put HiveLive behind your existing reverse proxy, or replace `:80` in `docker/Caddyfile` with your domain. Then set `SESSION_COOKIE_SECURE=true`. For access from outside your home, prefer a VPN (WireGuard/Tailscale) over opening ports.
+**HTTPS:** put HiveLive behind your reverse proxy (Caddy, nginx, Traefik...), then set `TRUST_PROXY=true` and `SESSION_COOKIE_SECURE=true` in `docker/.env`. For access from outside your home, prefer a VPN (WireGuard/Tailscale) over opening ports.
 
 **Update:**
 
 ```bash
 git pull
-docker compose -f docker/docker-compose.yml up -d --build
+docker compose -f docker/docker-compose.yml up -d --build --remove-orphans
 ```
+
+`--remove-orphans` clears out containers a newer version no longer uses. Before upgrading, check the [changelog](CHANGELOG.md) for steps.
 
 **Back up:**
 - the `hivelive_pgdata` volume, or a `pg_dump`
@@ -114,7 +120,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 ## Lite mode (one container)
 
-Everything in one process: the API, the worker and the web app. The database is [PGlite](https://pglite.dev) (Postgres compiled to WebAssembly, stored as files in your data folder), so it's the same schema and features as the standard setup. Redis isn't needed either.
+The same HiveLive as the standard setup, without the Postgres container: the database is [PGlite](https://pglite.dev) (Postgres compiled to WebAssembly, stored as files in your data folder), so it's the same schema and features.
 
 ```bash
 docker compose -f docker/docker-compose.lite.yml up -d --build
@@ -122,24 +128,24 @@ docker compose -f docker/docker-compose.lite.yml up -d --build
 
 Then open http://localhost:8080 and create the admin account. On a NAS, see the [NAS guide](docs/nas.md) first.
 - **Settings:** none are required. It reads `docker/.env` if there is one, with the same `HIVELIVE_DATA`, `PUID`/`PGID`, `HIVELIVE_BIND`, `HIVELIVE_PORT`, `HW_ACCEL` and `EXTRA_PACKAGES` as the standard setup. Download clients, hardlinks and hardware acceleration work the same way (the GPU lines are under the `hivelive` service).
-- **The data folder** holds everything: `db/` (the database), `media/`, `downloads/`, `cache/`, `plugins/`, `sessions.json` (who's signed in), and `master.key`.
+- **The data folder** holds everything: `db/` (the database, including who's signed in), `media/`, `downloads/`, `cache/`, `plugins/`, and `master.key`.
 - **`master.key`** is created on first start and decrypts your stored API keys and passwords. Back it up with the rest. To use your own key instead, set `HIVELIVE_MASTER_KEY`.
 - **Back up** by copying the data folder while the container is stopped (`docker compose -f docker/docker-compose.lite.yml stop`). Copying `db/` while it runs can give a broken copy.
 - **HTTPS:** put it behind your reverse proxy, then set `TRUST_PROXY=true` and `SESSION_COOKIE_SECURE=true` in `docker/.env`.
 
 **Standard or lite?**
 - **Lite** uses less memory and has one container to manage. Database queries share a CPU core with the rest of HiveLive, which suits a household.
-- **Standard** suits several people browsing and streaming at once, big libraries, and running the API and worker on separate machines.
+- **Standard** suits several people browsing and streaming at once, and big libraries. With Postgres, the API and the background worker can also run as separate processes or on separate machines: start one with `--role api` and the other with `--role worker`, both with the same `DATABASE_URL` and `HIVELIVE_MASTER_KEY`.
 - **Moving** from one to the other isn't automated yet: the databases are separate. Library files can be shared, so a library can be re-imported by organizing it again.
 
-**From source:** `pnpm lite` builds the web app and starts lite mode on http://localhost:3000, with its database in `data/db`. It ignores `DATABASE_URL` and `REDIS_URL` from `.env`, so it never touches the development Postgres. `DATA_DIR` moves the data folder; `LITE_DATABASE_URL` can point it at a Postgres database instead (run `pnpm db:migrate` against it first). `pnpm dev:lite` is the same with hot reload, with the web app on :5173.
+**From source:** `pnpm lite` builds the web app and starts HiveLive on http://localhost:3000 with PGlite in `data/db`, ignoring `DATABASE_URL` in `.env` so it never touches the development Postgres. `DATA_DIR` moves the data folder. `pnpm dev:lite` is the same with hot reload, with the web app on :5173. (`pnpm start` is the same as `pnpm lite`, but uses `DATABASE_URL` when it's set.)
 
 ## Run from source (development)
 
 **Requirements:**
 - Node.js 22 or newer
 - pnpm 10 (`npm install -g pnpm`)
-- Docker, for Postgres and Redis
+- Docker, for the development Postgres (optional: `pnpm dev:lite` and `pnpm test:lite` need none)
 - FFmpeg 4.4 or newer (5+ recommended), for playing files the browser can't. Everything else works without it.
   - **Windows:** `winget install Gyan.FFmpeg`
   - **macOS:** `brew install ffmpeg`
@@ -166,7 +172,7 @@ pnpm db:up
 pnpm db:migrate
 ```
 
-`env:init` creates `.env` with random secrets, `db:up` starts Postgres and Redis in Docker, and `db:migrate` applies the database migrations.
+`env:init` creates `.env` with random secrets, `db:up` starts Postgres in Docker, and `db:migrate` applies the database migrations (HiveLive also applies them itself on start).
 
 ### Daily development
 
@@ -174,18 +180,19 @@ pnpm db:migrate
 pnpm dev
 ```
 
-This runs the API on :3000, the worker, and the web app on http://localhost:5173. Run `pnpm db:up` first if the Docker containers aren't running. On a fresh database you'll see the first-run screen to create the admin account.
+This runs HiveLive (API and worker, one process) on :3000 and the web app on http://localhost:5173. Run `pnpm db:up` first if the Docker containers aren't running. On a fresh database you'll see the first-run screen to create the admin account.
 
 | Command | What it does |
 |---|---|
 | `pnpm typecheck` | Type-check every package |
-| `pnpm test` | All tests (API/worker tests use a separate `hivelive_test` database and Redis DB 15) |
-| `pnpm test:unit` | Package tests only; no Postgres/Redis needed |
-| `pnpm test:integration` | API and worker tests against Postgres/Redis |
-| `pnpm test:lite` | API, worker and runtime tests in lite mode (PGlite in memory, no Redis); needs no Docker |
-| `pnpm lite` / `pnpm dev:lite` | Run lite mode (see [Lite mode](#lite-mode-one-container)) |
+| `pnpm test` | All tests (API/worker tests use a separate `hivelive_test` database) |
+| `pnpm test:unit` | Package tests only; no Postgres needed |
+| `pnpm test:integration` | API and worker tests against Postgres |
+| `pnpm test:lite` | API and worker tests on PGlite in memory; needs no Docker |
+| `pnpm lite` / `pnpm dev:lite` | Run on PGlite (see [Lite mode](#lite-mode-one-container)) |
+| `pnpm start` | Build the web app and run HiveLive the way the Docker image does |
 | `pnpm test:e2e` | End-to-end tests in a real browser (see [End-to-end tests](#end-to-end-tests)) |
-| `pnpm test:linux` | All tests in a Linux container with FFmpeg, against the dev Postgres/Redis (needs `pnpm db:up`). Handy on Windows/macOS, or without a local FFmpeg; pass other pnpm args to run something else, e.g. `pnpm test:linux typecheck` |
+| `pnpm test:linux` | All tests in a Linux container with FFmpeg, against the dev Postgres (needs `pnpm db:up`). Handy on Windows/macOS, or without a local FFmpeg; pass other pnpm args to run something else, e.g. `pnpm test:linux typecheck` |
 | `pnpm bench:transcodes` | How many videos this machine can convert at once (see [How many conversions at once](#how-many-conversions-at-once)) |
 | `pnpm db:migrate` | Create/apply a migration after editing `packages/db/prisma/schema.prisma` |
 | `pnpm db:studio` | Browse the database in Prisma Studio |
@@ -209,14 +216,14 @@ This runs the API on :3000, the worker, and the web app on http://localhost:5173
 
 It fails on any browser console error or failed request too. Then, on what that leaves behind, it runs the accessibility checks (axe on every main page at desktop and phone widths) and the keyboard tests (skip link, focus after moving between pages, player shortcuts, dialogs).
 
-- **Hermetic:** `apps/e2e/server.ts` starts a throwaway lite-mode server (in-memory database, a fresh production build of the web app) and the fake indexer, download client and TMDB from `scripts/`. Nothing outside `apps/e2e/.tmp` is touched and nothing reaches the internet. Postgres and Redis aren't needed.
+- **Hermetic:** `apps/e2e/server.ts` starts a throwaway HiveLive on PGlite (in-memory database, a fresh production build of the web app) and the fake indexer, download client and TMDB from `scripts/`. Nothing outside `apps/e2e/.tmp` is touched and nothing reaches the internet. Postgres isn't needed.
 - **Needs** FFmpeg (to make the sample video) and an installed Edge (Windows) or Chrome (macOS, Linux), because HiveLive's video is H.264, which Playwright's own Chromium can't play. Set `E2E_BROWSER` to use another channel, `E2E_PORT` for another port (default 3399).
 - **When a test fails**, the screenshot, video and trace are in `apps/e2e/test-results`; open a trace with `pnpm --filter @hivelive/e2e exec playwright show-trace <trace.zip>`. To click around the test server yourself: `pnpm --filter @hivelive/e2e serve`, then open http://127.0.0.1:3399.
 
 **CI** runs on every push:
 - **Type-checking, unit tests and the web build:** Windows, macOS and Linux.
 - **API/worker integration tests:** Linux and macOS. GitHub's Windows machines can't run the Linux containers they need, but `pnpm test` covers Windows locally.
-- **Docker:** builds the production images and starts the stack.
+- **Docker:** builds the image and starts both compose files.
 
 ### Trying it without Jackett or qBittorrent
 
@@ -282,16 +289,16 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
 
 ### Streaming while downloading
 
-- **Turning it on:** an admin switches on **Settings → Streaming**. It's off by default, because HiveLive's server then connects to peers itself, not through qBittorrent. If qBittorrent uses a VPN, streaming doesn't, so peers see the server's own IP address.
+- **Turning it on:** an admin switches on **Settings → Streaming**. It's off by default, because HiveLive's server then connects to peers itself. If you use qBittorrent or Transmission behind a VPN, streaming doesn't go through it, so peers see the server's own IP address.
 - **Watching:** **Stream** on a search result opens the player. HiveLive fetches the torrent's file list, picks the largest video, and starts playing after the first few seconds have downloaded. Pieces are fetched in order from wherever you're watching, so jumping ahead plays again after a short wait.
   - **Converting:** FFmpeg converts while it reads, as for library files (MKV, AC-3 audio and so on).
   - **Season packs:** a **Video** menu switches to another file in the torrent.
   - **Buffer health:** a badge in the controls shows how much has downloaded and how fast. The seek bar shades the downloaded parts.
-- **Add to library:** hands the same torrent to qBittorrent, which downloads it properly. It's then organized into the Library like any other download.
+- **Add to library:** with the built-in download client, the same torrent carries on as a download, keeping the pieces already fetched. With qBittorrent or Transmission, it's handed to that client, which downloads it again. Either way it's then organized into the Library like any other download.
 - **Afterwards:** leaving the player (or 5 minutes without anyone watching) stops streaming and deletes the partial download from `CACHE_ROOT/preview`. The full file is downloaded while you watch, so you need enough free space there for it.
 - **Limits:**
   - one stream per user, and `MAX_PREVIEWS` (default 2) at once on the server
-  - incoming peer connections use `PREVIEW_TORRENT_PORT` (default: a random port)
+  - incoming peer connections use `TORRENT_PORT` (default: a random port; `PREVIEW_TORRENT_PORT`, its old name, still works)
   - subtitles aren't available while streaming: add it to the library first
 
 ### Watching
@@ -374,18 +381,30 @@ Plugins add indexers and notification channels HiveLive doesn't have built in (b
   - **Trending rows** move titles that share your top genres up by a few places; everyone else sees the plain order.
   - Recommendation and genre lists are cached for a day; the rows are worked out per user each time.
 
+### The built-in download client
+
+HiveLive downloads and seeds torrents itself, with the same engine that streams while downloading. It's used whenever no other client is chosen, so a fresh install can download with nothing else set up.
+
+- **Where files go:** `downloads/` in the data folder (`DOWNLOADS_ROOT`; `/data/downloads` in Docker), one folder per torrent named by its hash. **Settings → Download client** can pick another folder; keep it on the same drive as the library so finished files are hardlinked rather than copied. No path mapping is ever needed.
+- **Speed limits:** download and upload limits in the same place. They cover streaming too.
+- **Restarts:** downloads and seeding carry on after a restart, without downloading or checking files again (each torrent's progress is saved in the database).
+- **Incoming peers:** outgoing connections only, unless you set `TORRENT_PORT` and forward that port. Seeding works better with it.
+- **VPNs:** its traffic goes out from the HiveLive server. To keep downloads on a VPN, run HiveLive behind the VPN, or use qBittorrent tied to the VPN.
+- **When to use qBittorrent or Transmission instead:** hundreds of torrents, very fast connections, finer seeding rules, or when the API and worker run as separate processes (`--role`), where the built-in client isn't available.
+- **Not yet:** a limit on how much to seed (ratio or time), and a cap on downloads running at once. Everything added downloads at the same time.
+
 ### How downloads flow
 
-1. **Download** on a search result sends the magnet or .torrent link to the download client, tagged (or labelled, in Transmission) `hivelive`.
+1. **Download** on a search result sends the magnet or .torrent link to the download client (the built-in one, unless qBittorrent or Transmission is chosen), tagged (or labelled, in Transmission) `hivelive`.
 2. The worker checks the client every 2 seconds and saves progress to the database.
-3. Each change is published on Redis; the API relays it to open browsers over Socket.IO (`/socket.io`).
+3. Each change is published as an event (within the process, or through Postgres notifications when the API and worker run separately); the API relays it to open browsers over Socket.IO (`/socket.io`).
 4. When a download finishes, the worker's `organize-library` job:
    - reads the title, year and season/episode from the release name
    - hardlinks the video into `MEDIA_ROOT`, as `Movies/Title (Year)/…`, `TV/Show/Season 01/Show - S01E02.ext` or `Anime/…`
    - adds it to the Library
 
-   A hardlink uses no extra space, and qBittorrent keeps seeding. Files are copied instead when the download and library folders are on different drives.
-5. If qBittorrent reports paths HiveLive can't open (Docker, another machine), set a **path mapping** under Settings → Download client. Then click **Retry organizing** on the download.
+   A hardlink uses no extra space, and the download client keeps seeding. Files are copied instead when the download and library folders are on different drives.
+5. If qBittorrent or Transmission reports paths HiveLive can't open (Docker, another machine), set a **path mapping** under Settings → Download client. Then click **Retry organizing** on the download. (The built-in client never needs one.)
 
 Downloads are shared across the household: every signed-in user sees all of them. Pausing, resuming and removing one is for the person who added it, or an admin.
 
@@ -407,7 +426,7 @@ Downloads are shared across the household: every signed-in user sees all of them
 With Docker, run it inside the container:
 
 ```bash
-docker compose -f docker/docker-compose.yml exec -w /app/apps/api api node --import tsx src/bench-transcodes.ts --file /data/media/Movies/Some.Film.mkv
+docker compose -f docker/docker-compose.yml exec hivelive node --import tsx ../api/src/bench-transcodes.ts --file /data/media/Movies/Some.Film.mkv
 ```
 
 ```bash
@@ -430,20 +449,20 @@ HiveLive can search a second index built from libraries people choose to share, 
 
 ```
 apps/
-  api/       Fastify REST API (auth, health; more routes per roadmap phase)
+  server/    HiveLive's entry point: the API, worker and web app in one process (--role splits them)
+  api/       Fastify REST API and realtime events
   worker/    Background jobs (organize library, fetch metadata, ...)
-  lite/      Lite mode: the API, worker and web app in one process
   web/       React + Vite + Tailwind single-page app
 packages/
   db/        Prisma schema, migrations, and client
   indexer-adapters/  Jackett, Prowlarr and Torznab clients (plugin interface, blueprint §11)
-  torrent-clients/   qBittorrent and Transmission clients, and the WebTorrent engine for streaming while downloading
+  torrent-clients/   The torrent engine (WebTorrent) for streaming and the built-in download client, and the qBittorrent and Transmission clients
   metadata-adapters/ TMDB and AniList clients, title matching, and the enrichment logic
   media/     FFmpeg: probing, HLS conversion, subtitle extraction
   plugins/   Plugin manager and sandbox (worker threads, checked fetch)
-  runtime/   Sessions/caches/events store and job queues: Redis + BullMQ, or memory + database (lite mode)
+  runtime/   Sessions/caches/events store and job queue, both in the database
   shared/    Types and zod schemas shared by API and web
-docker/      Dev Compose stack (Postgres + Redis), and the standard and lite production stacks
+docker/      The image, the standard and lite compose files, and the dev Postgres
 docs/        Concept, blueprint, and addenda
 examples/plugins/  Example plugins and how to write one
 ```
@@ -451,8 +470,9 @@ examples/plugins/  Example plugins and how to write one
 ## Differences from the blueprint so far
 
 - The Prisma schema lives in `packages/db` (not `apps/api/prisma`) so the API and worker share one client.
-- Login sessions are stored only in Redis (in lite mode, in memory and `sessions.json`), so there's no `Session` table.
-- Lite mode uses PGlite (Postgres in WebAssembly) instead of SQLite, so it keeps the one Postgres schema, its migrations and Postgres-only features such as text arrays. Jobs are kept in a `BackgroundJob` table instead of an in-memory queue, so they survive restarts. Its migrations run on start from the same migration files, recorded in `_hivelive_migrations` (Prisma's migrate needs a database server).
+- No Redis or BullMQ (blueprint §3; addendum 2, phase A): sessions, caches and rate limits are rows in a `KvEntry` table (so there's no `Session` table), jobs are rows in `BackgroundJob`, and events between separate processes use Postgres `LISTEN`/`NOTIFY`.
+- The API, worker and web app run as one process by default (blueprint: separate containers); `--role` splits them.
+- Lite mode uses PGlite (Postgres in WebAssembly) instead of SQLite, so it keeps the one Postgres schema, its migrations and Postgres-only features such as text arrays. Its migrations run on start from the same migration files, recorded in `_hivelive_migrations` (Prisma's migrate needs a database server).
 - Stored credentials use AES-256-GCM (Node's built-in crypto) instead of libsodium secretbox.
 - Prowlarr is searched through its own REST API rather than Torznab, so one entry covers all its indexers.
 - Download progress is polled by the worker (not the API), so finished downloads are noticed even with no browser open.
@@ -460,10 +480,10 @@ examples/plugins/  Example plugins and how to write one
 - No TVDB, fanart.tv or OMDb yet: TMDB covers episodes well, and the others need paid or extra keys. Ratings are TMDB/AniList scores, not IMDb/Rotten Tomatoes.
 - Title matching is HiveLive's own scorer (title similarity plus year), not a library. TV episode lists and air dates come from TMDB.
 - API and worker run TypeScript directly with `tsx`, including in Docker (no separate build step yet).
-- Docker uses one `server` image for both the API and the worker (blueprint: separate Dockerfiles). Caddy in the `web` image serves the app and does the reverse proxying (blueprint: a separate proxy container). Images are Debian-based rather than Alpine, for Prisma and argon2's native builds.
+- Docker uses one image for everything (blueprint: separate Dockerfiles), and HiveLive serves the web app itself (blueprint: a separate proxy container); bring your own reverse proxy for HTTPS. The image is Debian-based rather than Alpine, for Prisma and argon2's native builds.
 - The Docker stack keeps media and downloads in one `/data` mount (blueprint: separate `media` and `downloads` volumes), because hardlinks don't work across mounts.
 - The WebTorrent engine runs inside the API process (blueprint: in the worker), so its streams can be served without a hop between processes. The player polls the stream's status every 2 seconds instead of subscribing over Socket.IO.
-- "Add to library" downloads the torrent again with qBittorrent rather than reusing the streamed pieces, since qBittorrent may run on another machine or in another container. Streaming carries on while it downloads.
+- HiveLive has its own download client (addendum 2, phase B; blueprint: qBittorrent or Transmission only). It's WebTorrent, the engine streaming already used, so "Add to library" keeps the streamed torrent. With qBittorrent or Transmission, "Add to library" downloads the torrent again there, since that client may run on another machine. The WebTorrent engine runs in the one HiveLive process, so the built-in client isn't available when the API and worker run separately (`--role`).
 - "Because you watched X" shows one row per title (up to three) rather than one interleaved row, and there's no Settings page for starring genres yet: genre rows come from favorites and watch history (blueprint §10, "new releases followed").
 - Plugins: the built-in adapters (Jackett, Prowlarr, TMDB...) implement the same interfaces but run in-process, not in the sandbox. A plugin that throws an error stays on (the error is shown like any adapter error); hanging, crashing or misbehaving switches it off (blueprint: any throw disables it). Plugins are installed by copying folders; there's no upload or delete in the UI.
 - Webhooks are set per user (Settings → Notifications) rather than per followed show (blueprint: a webhook URL on each `NotificationRule`). New episodes come from re-reading followed shows' episode lists on TMDB/AniList, not from TVDB/TMDB calendars.
@@ -475,7 +495,7 @@ examples/plugins/  Example plugins and how to write one
 
 ## Legal use
 
-HiveLive is a generic tool, like the download clients and indexer managers it works with. It comes with no indexers, trackers or content of its own, and it doesn't host or redistribute anything: you add the indexers you use, and downloads go through your own download client. The optional P2P index is empty until you turn it on, and it only lists what the HiveLive servers you connect choose to publish. Torrenting is legal for plenty of things (public-domain films, Creative Commons media, Linux distributions, things you own), but what's legal depends on where you live and what you download, and that's up to you. HiveLive asks you to acknowledge this when you set it up. See [`docs/blueprint.md`](docs/blueprint.md) §18.
+HiveLive is a generic tool, like the download clients and indexer managers it works with. It comes with no indexers, trackers or content of its own, and it doesn't host or redistribute anything: you add the indexers you use, and downloads happen on your own machine, through HiveLive's built-in client or your own qBittorrent or Transmission. The optional P2P index is empty until you turn it on, and it only lists what the HiveLive servers you connect choose to publish. Torrenting is legal for plenty of things (public-domain films, Creative Commons media, Linux distributions, things you own), but what's legal depends on where you live and what you download, and that's up to you. HiveLive asks you to acknowledge this when you set it up. See [`docs/blueprint.md`](docs/blueprint.md) §18.
 
 ## Licence
 

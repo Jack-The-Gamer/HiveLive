@@ -41,11 +41,11 @@ jobs:
             Windows) choco install ffmpeg -y --no-progress ;;
           esac
       - run: pnpm test:unit
-      # API and worker tests on lite mode (PGlite, no Redis): no containers, so this covers Windows too.
+      # API and worker tests on PGlite: no containers, so this covers Windows too.
       - run: pnpm test:lite
       - run: pnpm --filter @hivelive/web build
 
-  # API + worker tests against real Postgres and Redis (service containers).
+  # API + worker tests against a real Postgres server (service container).
   integration-linux:
     name: Integration (Linux)
     runs-on: ubuntu-latest
@@ -59,15 +59,9 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U hivelive" --health-interval 3s --health-timeout 3s --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 20
     env:
       DATABASE_URL: postgresql://hivelive:ci-password@localhost:5432/hivelive
       DATABASE_URL_TEST: postgresql://hivelive:ci-password@localhost:5432/hivelive_test
-      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -88,24 +82,21 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: pnpm test:integration
 
-  # Same tests on macOS, with Postgres and Redis from Homebrew (macOS runners can't run service containers).
+  # Same tests on macOS, with Postgres from Homebrew (macOS runners can't run service containers).
   integration-macos:
     name: Integration (macOS)
     runs-on: macos-latest
     env:
       DATABASE_URL: postgresql://hivelive:ci-password@localhost:5432/hivelive
       DATABASE_URL_TEST: postgresql://hivelive:ci-password@localhost:5432/hivelive_test
-      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v4
-      - name: Start Postgres 16 and Redis
+      - name: Start Postgres 16
         run: |
-          brew install postgresql@16 redis ffmpeg
+          brew install postgresql@16 ffmpeg
           brew services start postgresql@16
-          brew services start redis
           PG="$(brew --prefix postgresql@16)/bin"
           for i in $(seq 1 30); do "$PG/pg_isready" -h localhost && break; sleep 1; done
-          for i in $(seq 1 30); do redis-cli ping && break; sleep 1; done
           "$PG/psql" -h localhost -d postgres -c "CREATE ROLE hivelive LOGIN SUPERUSER PASSWORD 'ci-password'"
           "$PG/createdb" -h localhost -O hivelive hivelive_test
       - uses: pnpm/action-setup@v4
@@ -116,7 +107,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:integration
 
-  # A real browser through the core loop on a throwaway lite-mode server (apps/e2e). Uses the runner's
+  # A real browser through the core loop on a throwaway server on PGlite (apps/e2e). Uses the runner's
   # Chrome (Edge on Windows): HiveLive's video is H.264, which Playwright's own Chromium can't play.
   e2e:
     name: End-to-end (${{ matrix.os }})
@@ -152,13 +143,13 @@ jobs:
             apps/e2e/test-results
           retention-days: 7
 
-  # The production images build and the stack starts and reports healthy.
+  # The image builds, and both compose files start and report healthy.
   docker:
     name: Docker images
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build and start the production stack
+      - name: Build and start with Postgres
         working-directory: docker
         run: |
           cp .env.example .env

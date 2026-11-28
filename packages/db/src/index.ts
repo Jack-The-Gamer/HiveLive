@@ -5,6 +5,8 @@ export * from "@prisma/client";
 export { loadP2pConfig, replacePeerEntries, saveP2pSettings, saveP2pStatus, searchP2pEntries, type AnnouncedEntry, type P2pConfig } from "./p2p-index.js";
 export { downloadViewInclude, notificationViewInclude, toDownloadView, toNotificationView } from "./views.js";
 export { isPgliteUrl, migratePglite } from "./pglite.js";
+export { migrateDatabase } from "./migrate.js";
+export { prismaTorrentStore, type StoredTorrent } from "./torrent-store.js";
 
 /**
  * A Prisma client for DATABASE_URL: a Postgres server (postgresql://...), or lite mode's in-process PGlite

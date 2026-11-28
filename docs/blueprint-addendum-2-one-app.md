@@ -1,0 +1,158 @@
+# HiveLive — Networked Media Manager
+## Project Blueprint Addendum 2: One App (installer → add indexers → go)
+
+Status: **accepted; Phases A and B done (2026-11-28).** Decisions 1 and 2 are settled; 3–6 are open. Where this conflicts with
+`blueprint.md`, the decisions in [Decisions](#decisions) settle it.
+
+## Goal
+
+Someone with no Docker, no qBittorrent and no Jackett should be able to:
+
+1. download an installer for Windows, macOS or Linux and run it,
+2. open HiveLive, create the admin account, pick a media folder,
+3. add their indexers,
+4. search, download, watch.
+
+Everything HiveLive needs runs inside the one app. External tools (qBittorrent, Transmission, Prowlarr, Jackett,
+a Postgres server) stay supported for people who already have them, but none is required.
+
+## Where we are
+
+Most of the pieces exist:
+
+| Needed for "one app" | Today |
+|---|---|
+| One process, no database server | **Done (Phase A):** `apps/server` runs API + worker + web in one process; with no `DATABASE_URL` it uses PGlite. |
+| A torrent engine inside HiveLive | **Done (Phase B):** `TorrentEngine` (WebTorrent) streams and runs the built-in download client. |
+| Indexers without Jackett/Prowlarr | Generic Torznab works for sites that offer a Torznab API. Indexer **plugins** exist, but install by copying folders. |
+| Video conversion | Needs FFmpeg installed separately (Docker images include it). |
+| Install | Docker Compose, or from source with Node + pnpm. |
+
+What's missing: a built-in download client, adding indexers from the browser, bundled FFmpeg, packaging, and a
+first-run flow that ties it together. Addendum 1 already assumes HiveLive itself seeds ("HiveLive client seeds files
+using a P2P protocol (e.g., WebTorrent…)"), so the built-in client also finishes that design.
+
+## Phases
+
+Each phase ships on its own and keeps the Docker setups working.
+
+### Phase A — One runtime (drop Redis) — done
+
+Make the standard setup the same app as lite mode, just pointed at a Postgres server.
+
+- Jobs: `DbJobs` on Postgres (it already claims jobs safely across processes, and handles schedules).
+- Events between processes: Postgres `LISTEN`/`NOTIFY` behind `KeyValueStore.publish`/`subscribe`.
+- Key-value data (sessions, caches, rate-limit counters): a table, or memory with the same persistence lite uses.
+- One entry point runs API + worker + web. Running the worker separately stays possible (`--role api|worker`) for
+  big installs.
+- Remove `ioredis`, `bullmq`, the Redis container, and the second test run (`pnpm test:lite` folds into `pnpm test`
+  with a PGlite variant).
+
+As built:
+- `DbStore` keeps every key in a `KvEntry` table on both databases (no memory variant, no `sessions.json`), so
+  there's one store to test. Events reach this process directly and other processes through `NOTIFY`; messages
+  too big for a notification go through a short-lived key.
+- `apps/lite` became `apps/server`, the one entry point (`--role`, `--lite`). It applies migrations on start for
+  Postgres too, and creates `master.key` when `HIVELIVE_MASTER_KEY` isn't set.
+- Docker: one image (`docker/Dockerfile`). The standard compose file is HiveLive + Postgres; Caddy and the
+  separate web, API, worker and Redis containers are gone, since HiveLive already served the app with the same
+  security headers. HTTPS is the user's reverse proxy.
+- `pnpm test:lite` stays as its own command, because it's what runs the integration tests without Docker (CI on
+  Windows, and anyone without Docker). It now differs from `pnpm test` only in the database.
+
+Why first: one runtime halves what every later phase has to support, and it puts the torrent engine and the
+downloads in the same process (Phase B needs that).
+
+### Phase B — Built-in download client (the default) — done
+
+A `BuiltinClient implements TorrentClient`, sharing one WebTorrent engine with previews.
+
+- **Default** in first-run setup and Settings → Download client ("Built in (recommended)"). qBittorrent and
+  Transmission move under "Use an external download client".
+- **Persistence:** the `Download` row stores the torrent's metadata (info dictionary) once known; on start every
+  unfinished or seeding torrent is re-added. Save a piece bitfield so restarts don't re-check every file.
+- **Settings:** download/upload limits, max active downloads, listening port + UPnP/NAT-PMP, seeding rules (ratio,
+  time, or "seed what I share to the P2P index").
+- **Events, not polling:** progress comes from the engine; `download-sync.ts` keeps polling only for external clients.
+- **With `--role api|worker`,** the engine lives in the API process (previews need it there) while download sync
+  runs in the worker. Either move download handling for the built-in client into the API role, or require
+  `--role all` for the built-in client. Decide when building it.
+- **Preview → Add to library** keeps the same torrent instead of downloading it again.
+- **No path mappings** for the built-in client: files are on HiveLive's own disk. Downloads go to
+  `<data>/downloads`, so hardlinks into `<data>/media` work.
+- **Limits to state plainly in the UI/README:** fine for a household; for hundreds of seeding torrents or very fast
+  connections, an external client is better. Binding torrent traffic alone to a VPN interface is not something
+  WebTorrent exposes; with the built-in client, route the whole app through the VPN (or use an external client).
+
+As built:
+- `PreviewEngine` became `TorrentEngine` (`@hivelive/torrent-clients/engine`), and `BuiltinClient` implements
+  `TorrentClient` on it. Downloads, organizing and the P2P index use it through the same interface as qBittorrent;
+  `resolveClient` picks the saved client, or the built-in one when none is saved (no setup step needed).
+- **Role split:** the built-in client needs `--role all` (the default). With `--role api|worker` it's unavailable,
+  and Settings and the download sync say so. Big installs that split roles are the ones an external client suits.
+- **Persistence:** a `BuiltinTorrent` table (not the `DownloadJob` row, which stays client-neutral): the source and
+  .torrent file (encrypted), folder, tags, paused flag, uploaded bytes and the piece bitfield. Restarts trust the
+  bitfield (WebTorrent's startup bitfield), so nothing is checked again.
+- **Paths:** each torrent goes in `<save folder>/<info hash>/`. A stream kept with Add to library stays in the
+  streaming cache folder (`CACHE_ROOT/preview/<hash>`) rather than moving.
+- **Pause** stops the torrent in WebTorrent (its own pause only stops new connections) and re-adds it on resume.
+- **Settings built:** save folder, download and upload limits. `TORRENT_PORT` (was `PREVIEW_TORRENT_PORT`).
+- **Not built yet:** seeding limits (ratio/time; they need a rule for torrents the P2P index wants seeded), a cap on
+  active downloads, UPnP/NAT-PMP, and events instead of the 2-second sync poll (polling the in-process engine is
+  cheap).
+
+### Phase C — Indexers in the app
+
+- **Install plugins from the browser:** Settings → Plugins → "Install from file" (a `.zip` with `manifest.json`), and
+  optionally "from URL". Same sandbox and admin-only switch as today. This lets users add indexers they choose
+  without HiveLive shipping any.
+- **First-run step "Add an indexer"** offering: Torznab URL + API key, Prowlarr/Jackett (if they have one), or an
+  installed plugin.
+- **Not planned:** a Jackett-format site-definitions engine (Decision 2).
+
+### Phase D — Bundle everything and package
+
+- **FFmpeg:** ship per-platform FFmpeg/ffprobe builds inside the package (LGPL/GPL builds are compatible with the
+  AGPL). `FFMPEG_PATH` still overrides. Hardware detection (`detectHwAccel`) already copes with whatever the build
+  supports.
+- **Runtime:** bundle the lite entry with esbuild and ship it with a pinned Node runtime (or a Node single
+  executable). Native modules to carry per platform: Prisma's engine (or switch to Prisma's engine-free client with
+  the PGlite adapter if it covers our queries), `@node-rs/argon2`, `utp-native`, `node-datachannel`.
+- **Builds in CI** for Windows x64, macOS arm64 + x64, Linux x64 + arm64.
+- **Installers:** Windows `.exe`/`.msi`, macOS `.dmg`, Linux AppImage + `.deb`. They install HiveLive as a background
+  service that starts at login/boot, plus a shortcut (and a tray icon, see Decision 4) that opens it in the browser.
+- **Updates:** the app checks for a new release and tells the admin; installing it is a download + run, not silent.
+- **Data folder:** the OS's usual place (`%ProgramData%\HiveLive`, `~/Library/Application Support/HiveLive`,
+  `/var/lib/hivelive` or `~/.local/share/hivelive`), changeable in setup. Holds the database, `master.key`, cache,
+  plugins; media and downloads default under it.
+
+### Phase E — First run
+
+One flow, in order: create admin → responsibility acknowledgment (§18) → media folder → add an indexer → optional
+TMDB key (with what you lose without it) → done, landing on Search. Everything else keeps its defaults.
+
+## Decisions
+
+These are the project owner's to make before the matching phase starts.
+
+1. **Blueprint §18 (seeding). Settled (2026-11-28):** §18 was always a standard for what the HiveLive project
+   provides (no hosting, no redistribution as a service), not a limit on a user's own install. Each install may be
+   its own BitTorrent client, downloading and seeding for its user, like qBittorrent itself. §2, §15 and §18 are
+   reworded to say so; "no bundled indexers or content sources" is unchanged. Phase B is unblocked.
+2. **How far "add indexers in the app" goes. Settled (2026-11-28):** Torznab direct + plugins installed from the
+   browser (Phase C). No Jackett-format definitions engine for now; if one is ever built, it must not come with
+   definitions.
+3. **External clients.** Keep qBittorrent as the "advanced" option. Recommended: keep Transmission too until the
+   built-in client has been out a release, then decide.
+4. **Desktop wrapper.** Recommended: background service + browser (like Jellyfin/Plex), with a small tray icon.
+   Electron is not needed: the UI is already a web app, and Electron would add ~150 MB.
+5. **Code signing.** Unsigned installers trigger Windows SmartScreen and macOS Gatekeeper warnings. Signing needs a
+   Windows code-signing certificate and an Apple Developer account (both paid, yearly). *Blocks a smooth Phase D.*
+6. **TMDB key.** Metadata needs a user-supplied TMDB key, which is the one remaining setup chore. Keep it optional
+   in first run (AniList needs no key for anime).
+
+## What stays
+
+- Docker: one image for both compose files (done in Phase A).
+- Cross-platform rules in `CLAUDE.md`, the plugin sandbox, security guards, and both test suites' coverage.
+- "No telemetry" (§12) applies to the update check: it fetches the latest release version and sends nothing else.

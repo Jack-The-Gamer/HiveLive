@@ -5,7 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { API_PREFIX } from "@hivelive/shared";
 import type { NotFoundFallback } from "./lib/errors.js";
 
-/** The same headers docker/Caddyfile sets (blueprint §12: scripts, media and API calls only from this server). */
+/** Blueprint §12: scripts, media and API calls only from this server. */
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
@@ -15,9 +15,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 /**
- * Serves the built web app (apps/web/dist) next to the API, for lite mode's single process (the Docker setup
- * uses Caddy instead). Returns the 404 fallback that gives other non-API GETs index.html, so the app's own
- * routes work on reload.
+ * Serves the built web app (apps/web/dist) next to the API. Returns the 404 fallback that gives other non-API
+ * GETs index.html, so the app's own routes work on reload.
  */
 export async function serveWeb(app: FastifyInstance, root: string): Promise<NotFoundFallback> {
   if (!existsSync(join(root, "index.html"))) {

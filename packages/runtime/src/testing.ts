@@ -1,32 +1,20 @@
 import type { PrismaClient } from "@hivelive/db";
-import { DbJobs } from "./db-jobs.js";
-import { BullJobs, type JobBackend } from "./jobs.js";
-import { MemoryStore, RedisStore, type KeyValueStore } from "./kv.js";
-
-/** Redis logical DB reserved for tests, so dev sessions are untouched. */
-const TEST_REDIS_DB = 15;
+import { createRuntime, type Runtime } from "./index.js";
 
 /**
- * Integration tests run against the normal setup (Postgres + Redis) by default, or lite mode's (PGlite + memory)
- * with HIVELIVE_TEST_RUNTIME=lite (`pnpm test:lite`).
+ * Integration tests run against the Postgres test database by default, or PGlite in memory with
+ * HIVELIVE_TEST_RUNTIME=lite (`pnpm test:lite`, no Docker needed). Everything else is the same code either way.
  */
 export const testRuntimeIsLite = () => process.env.HIVELIVE_TEST_RUNTIME === "lite";
 
-export function testDatabaseUrl(): string | undefined {
-  return testRuntimeIsLite() ? "pglite:memory" : process.env.DATABASE_URL_TEST;
+export function testDatabaseUrl(): string {
+  if (testRuntimeIsLite()) return "pglite:memory";
+  const url = process.env.DATABASE_URL_TEST;
+  if (!url) throw new Error("DATABASE_URL_TEST is missing from .env (run `pnpm env:init`), or run `pnpm test:lite`.");
+  return url;
 }
 
-export function testRedisUrl(): string {
-  const url = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
-  url.pathname = `/${TEST_REDIS_DB}`;
-  return url.toString();
-}
-
-export function createTestKv(): KeyValueStore {
-  return testRuntimeIsLite() ? new MemoryStore() : new RedisStore(testRedisUrl());
-}
-
-/** Fast polling so tests don't wait on lite mode's job queue. */
-export function createTestJobs(prisma: PrismaClient): JobBackend {
-  return testRuntimeIsLite() ? new DbJobs(prisma, { pollMs: 50 }) : new BullJobs(testRedisUrl());
+/** The test database's runtime, with fast job polling so tests don't wait. */
+export function createTestRuntime(prisma: PrismaClient): Runtime {
+  return createRuntime(prisma, testDatabaseUrl(), { jobs: { pollMs: 50 } });
 }

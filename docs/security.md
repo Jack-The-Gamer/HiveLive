@@ -12,8 +12,8 @@ things. Anyone on the internet, and any other web page a member visits, is untru
 ## Sign-in and sessions
 
 - Passwords are hashed with argon2id. Sign-in takes the same time whether or not the username exists.
-- Sessions are random 32-byte tokens, stored server-side only as a SHA-256 hash (Redis, or memory plus
-  `sessions.json` in lite mode), so a copy of the store can't be replayed. Signing out deletes the session at
+- Sessions are random 32-byte tokens, stored server-side only as a SHA-256 hash (in the database's `KvEntry`
+  table), so a copy of the database can't be replayed. Signing out deletes the session at
   once. Expiry slides forward with use (`SESSION_TTL_DAYS`, default 30).
 - The cookie is `HttpOnly` and `SameSite=Lax`, and `Secure` when `SESSION_COOKIE_SECURE=true` (set it once HiveLive
   is served over HTTPS).
@@ -42,7 +42,7 @@ guard, or a change to the admin-only list, fails it.
 
 ## Headers
 
-Caddy (standard setup) and the API's web serving (lite mode) send the same headers: a Content-Security-Policy
+HiveLive serves the web app itself and sends these headers with it: a Content-Security-Policy
 that only allows scripts, media and connections from HiveLive itself, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
 
@@ -62,8 +62,9 @@ Per client IP, and each row has its own counter (`apps/api/src/lib/rate-limits.t
 | Publishing to this server's P2P index | 20 per minute |
 | Searching this server's P2P index | 60 per minute |
 
-Behind a proxy, client IPs come from `X-Forwarded-For` only when `TRUST_PROXY=true`. The standard Docker setup
-sets it, because only Caddy can reach the API.
+Behind a proxy, client IPs come from `X-Forwarded-For` only when `TRUST_PROXY=true`. Set it only when HiveLive
+is reachable through your reverse proxy alone; otherwise anyone could pick their own IP. Counts are kept in the
+database, so they're shared when the API and worker run separately.
 
 ## Files and outgoing requests
 

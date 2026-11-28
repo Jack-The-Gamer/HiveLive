@@ -8,6 +8,7 @@ import {
   type DiscoverResponse,
   type RecommendedResponse,
   type DownloadClientInput,
+  type DownloadClientSettingsView,
   type DownloadClientTestResult,
   type DownloadClientView,
   type DownloadView,
@@ -256,7 +257,7 @@ export const api = {
   },
 
   downloadClient: {
-    get: () => request<{ client: DownloadClientView | null }>("GET", "/settings/download-client"),
+    get: () => request<DownloadClientSettingsView>("GET", "/settings/download-client"),
     save: (input: DownloadClientInput) =>
       request<{ client: DownloadClientView }>("PUT", "/settings/download-client", input),
     remove: () => request<void>("DELETE", "/settings/download-client"),

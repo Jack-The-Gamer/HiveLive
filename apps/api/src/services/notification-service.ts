@@ -44,7 +44,7 @@ export class NotificationService {
       update: {},
     });
     // Fetch its episode list now, rather than at the next scheduled check.
-    await this.deps.checkQueue.add("check", { libraryItemId }, { removeOnComplete: 50, removeOnFail: 50 });
+    await this.deps.checkQueue.add("check", { libraryItemId });
   }
 
   async following(userId: string): Promise<FollowedShowView[]> {
@@ -62,7 +62,7 @@ export class NotificationService {
 
   /** Admin: check every followed show now. */
   async checkNow(): Promise<void> {
-    await this.deps.checkQueue.add("check", {}, { removeOnComplete: 50, removeOnFail: 50 });
+    await this.deps.checkQueue.add("check", {});
   }
 
   // ---- the bell ----

@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import type { Prisma, PrismaClient } from "@hivelive/db";
 import { ffmpegStatus, probeFile } from "@hivelive/media";
-import { PreviewEngineError, type PreviewEngine, type RangeResponse } from "@hivelive/torrent-clients/preview";
+import { TorrentEngineError, type TorrentEngine, type RangeResponse } from "@hivelive/torrent-clients/engine";
 import {
   API_PREFIX,
   decidePlayback,
@@ -51,7 +51,9 @@ interface Session {
 
 export interface PreviewServiceDeps {
   prisma: PrismaClient;
-  engine: PreviewEngine;
+  engine: TorrentEngine;
+  /** False when the engine is shared with the built-in download client (whoever made it closes it). */
+  ownsEngine: boolean;
   indexers: IndexerService;
   downloads: DownloadService;
   playback: PlaybackService;
@@ -158,7 +160,7 @@ export class PreviewService {
     } catch (err) {
       if (s.closed) return;
       this.deps.log.warn(`Preview ${s.id} (${s.result.title}) failed: ${(err as Error).message}`);
-      this.fail(s, err instanceof PreviewEngineError || err instanceof HttpError ? err.message : "Couldn't start streaming this torrent.");
+      this.fail(s, err instanceof TorrentEngineError || err instanceof HttpError ? err.message : "Couldn't start streaming this torrent.");
     }
   }
 
@@ -354,6 +356,6 @@ export class PreviewService {
   async shutdown(): Promise<void> {
     clearInterval(this.reaper);
     await this.closeAll();
-    await this.deps.engine.close();
+    if (this.deps.ownsEngine) await this.deps.engine.close();
   }
 }

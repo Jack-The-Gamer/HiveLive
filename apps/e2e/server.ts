@@ -1,5 +1,5 @@
 /**
- * A throwaway HiveLive for the end-to-end tests: lite mode (one process, PGlite in memory, no Redis) serving a
+ * A throwaway HiveLive for the end-to-end tests: the one-process server on PGlite in memory, serving a
  * fresh build of the web app, pointed at the fake indexer, download client and metadata providers in
  * scripts/. Nothing outside apps/e2e/.tmp is touched, and nothing reaches the internet.
  *
@@ -60,17 +60,19 @@ mkdirSync(dirname(mocksFile), { recursive: true });
 writeFileSync(mocksFile, JSON.stringify(mocks, null, 2));
 
 const app = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
-  cwd: join(root, "apps", "lite"),
+  cwd: join(root, "apps", "server"),
   stdio: "inherit",
   env: {
     ...process.env,
     NODE_ENV: "production",
     API_HOST: "127.0.0.1",
     API_PORT: String(E2E_PORT),
-    LITE_DATABASE_URL: "pglite:memory",
+    // Set here so the server never picks up the dev Postgres from .env.
+    DATABASE_URL: "pglite:memory",
     DATA_DIR: dirs.data,
     MEDIA_ROOT: dirs.media,
     CACHE_ROOT: dirs.cache,
+    DOWNLOADS_ROOT: dirs.downloads,
     PLUGINS_DIR: dirs.plugins,
     WEB_ROOT: join(root, "apps", "web", "dist"),
     HIVELIVE_MASTER_KEY: "ZTJlLXRlc3RzLW9ubHktbm90LWEtcmVhbC1rZXktISE=", // 32 bytes, for this throwaway server only

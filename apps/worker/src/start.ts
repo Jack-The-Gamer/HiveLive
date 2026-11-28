@@ -9,6 +9,7 @@ import {
 } from "@hivelive/metadata-adapters";
 import { PluginManager, prismaPluginStore } from "@hivelive/plugins";
 import type { JobBackend, JobProcessor, KeyValueStore } from "@hivelive/runtime";
+import type { BuiltinClient } from "@hivelive/torrent-clients";
 import { QUEUES, type CheckEpisodesJobData, type EnrichJobData, type P2pIndexJobData, type ProbeJobData, type QueueName } from "@hivelive/shared";
 import { resolveDataPath, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
 import { createDownloadSync } from "./download-sync.js";
@@ -26,13 +27,15 @@ export interface WorkerDeps {
   jobs: JobBackend;
   masterKey: Buffer;
   env?: NodeJS.ProcessEnv;
+  /** The built-in download client, when the API and worker share this process (its engine is closed by the caller). */
+  builtin?: BuiltinClient | null;
 }
 
 /**
  * Starts the worker's job handlers, the episode-check schedule and download syncing. Run on its own (index.ts) or
  * inside lite mode's single process. close() stops syncing and the plugins; the caller closes jobs, kv and prisma.
  */
-export async function startWorker({ prisma, kv, jobs, masterKey, env = process.env }: WorkerDeps) {
+export async function startWorker({ prisma, kv, jobs, masterKey, env = process.env, builtin = null }: WorkerDeps) {
   const secrets = new SecretBox(masterKey);
   const mediaRoot = resolveMediaRoot(env);
   const urls = providerUrls(env);
@@ -67,25 +70,23 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
     events: kv,
     mediaRoot,
     onFilesPlaced: async (ids) => {
-      await probeQueue.addBulk(ids.map((mediaFileId) => ({ name: "probe", data: { mediaFileId }, opts: { removeOnComplete: 100, removeOnFail: 100 } })));
+      await probeQueue.addBulk(ids.map((mediaFileId) => ({ name: "probe", data: { mediaFileId } })));
       await notifier.episodesAdded(ids).catch((err: Error) => console.warn(`New-episode notifications failed: ${err.message}`));
     },
     onOrganized: async (libraryItemId) => {
-      await enrichQueue.add("enrich", { libraryItemId }, { removeOnComplete: 100, removeOnFail: 100 });
+      await enrichQueue.add("enrich", { libraryItemId });
     },
   });
   // Repeats every few hours across restarts (one schedule, however many workers).
   await jobs.schedule<CheckEpisodesJobData>(QUEUES.checkEpisodes, "followed-shows", checkHours * 3_600_000, {
     name: "check",
     data: {},
-    opts: { removeOnComplete: 50, removeOnFail: 50 },
   });
   await jobs.schedule<P2pIndexJobData>(QUEUES.p2pIndex, "p2p-index", 15 * 60_000, {
     name: "sync",
     data: {},
-    opts: { removeOnComplete: 20, removeOnFail: 20 },
   });
-  await jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {}, { removeOnComplete: 20, removeOnFail: 20 });
+  await jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {});
 
   const processors: Partial<Record<QueueName, { processor: JobProcessor<never>; concurrency: number }>> = {
     [QUEUES.system]: { processor: processSystemJob, concurrency: 2 },
@@ -98,7 +99,7 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
     // Uses the same rate-limited providers as enrichment.
     [QUEUES.checkEpisodes]: { processor: notifier.processor, concurrency: 1 },
     [QUEUES.p2pIndex]: {
-      processor: async () => syncP2pIndex({ prisma, secrets, kv, log: console }),
+      processor: async () => syncP2pIndex({ prisma, secrets, kv, log: console, builtin }),
       concurrency: 1,
     },
   };
@@ -109,12 +110,18 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
     });
   }
 
+  // The built-in client's saved speed limits apply from the start (seeding uploads even with nothing to sync).
+  if (builtin) {
+    const config = await prisma.downloadClientConfig.findFirst({ where: { isDefault: true } });
+    if (config?.type === "builtin") builtin.configure({ downloadLimitKib: config.downloadLimitKib, uploadLimitKib: config.uploadLimitKib });
+  }
   const downloadSync = createDownloadSync({
     prisma,
     events: kv,
     secrets,
+    builtin,
     onCompleted: async (job) => {
-      await organizeQueue.add("organize", { downloadJobId: job.id }, { removeOnComplete: 100, removeOnFail: 100 });
+      await organizeQueue.add("organize", { downloadJobId: job.id });
     },
   });
   downloadSync.start();

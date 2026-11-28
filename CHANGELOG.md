@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)), phases A and B: one runtime with no Redis, and a built-in download client.
+
+### Downloads
+- **Built-in download client:** HiveLive downloads and seeds torrents itself, so qBittorrent and Transmission are now optional. It's used whenever no other client is chosen, so downloads work on a fresh install. Settings → Download client sets its folder and speed limits.
+- Downloads carry on after a restart without downloading or checking files again.
+- **Add to library** while streaming keeps the same torrent (and what's already fetched) instead of downloading it again.
+- `.torrent` links that redirect to a magnet link (common with Jackett and Prowlarr) work.
+- `TORRENT_PORT` sets the port for incoming peers, for streaming and downloads. `PREVIEW_TORRENT_PORT` still works.
+- The built-in client isn't available when the API and worker run as separate processes (`--role`); use qBittorrent or Transmission there.
+
+### Running it
+- HiveLive is one process: the API, the worker and the web app (`apps/server`). `pnpm dev`, `pnpm start` and the Docker image all run it. `--role api` / `--role worker` still split it across two processes on one Postgres server.
+- **Redis is gone.** Sessions, caches, rate limits and live events are kept in the database, and background jobs too (the queue lite mode already used). Events between separate processes go through Postgres notifications.
+- The standard Docker setup is two containers, HiveLive and Postgres (was web, API, worker, Postgres and Redis), from the same image as lite mode. HiveLive serves the web app itself, with the same security headers Caddy sent.
+- Without `DATABASE_URL`, HiveLive uses PGlite in the data folder (lite mode); `pnpm lite` forces it. Migrations are applied on start either way.
+
+### Upgrading
+- **Everyone signs in again once:** sessions were in Redis (or `sessions.json` in lite mode), and now live in the database.
+- **Docker (standard setup):** pull, then `docker compose -f docker/docker-compose.yml up -d --build --remove-orphans` to replace the old containers. Your Postgres data and `HIVELIVE_MASTER_KEY` carry over; the `redisdata` volume is no longer used and can be deleted (`docker volume rm hivelive_redisdata`). Jobs that were waiting in Redis are dropped; downloads, the library and settings aren't affected, and the regular checks run again on start.
+- HiveLive now listens on `HIVELIVE_PORT` directly (no Caddy in front). Behind your own reverse proxy, set `TRUST_PROXY=true` in `docker/.env`. If you had edited `docker/Caddyfile` for HTTPS, put Caddy (or another proxy) in front instead.
+- **From source:** `REDIS_URL` and `LITE_DATABASE_URL` are no longer read; delete them from `.env` if you like. `pnpm db:down` and `docker compose ... --remove-orphans` remove the old Redis container.
+
 ## 0.1.0 (2026-11-28)
 
 First release: roadmap phases 1 to 6 of [`docs/blueprint.md`](docs/blueprint.md). An early version, so expect rough edges.

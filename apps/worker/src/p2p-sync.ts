@@ -13,15 +13,17 @@ import {
   type P2pStoredStatus,
 } from "@hivelive/shared";
 import { announceToCoordinator, P2pIndexError, sealP2pEntry, type SecretBox } from "@hivelive/shared/node";
-import { clientFromStoredConfig, TorrentClientError, type TorrentClient, type TorrentInfo } from "@hivelive/torrent-clients";
+import { resolveClient, TorrentClientError, type BuiltinClient, type TorrentClient, type TorrentInfo } from "@hivelive/torrent-clients";
 
 export interface P2pSyncDeps {
   prisma: PrismaClient;
   secrets: SecretBox;
   kv: KeyValueStore;
   log?: Pick<Console, "info" | "warn" | "error">;
-  /** Tests pass a client directly. By default the saved download client is used. */
+  /** Tests pass a client directly. By default the saved download client is used (or the built-in one). */
   clientFor?: () => Promise<TorrentClient | null>;
+  /** This process's built-in download client, if it has one. */
+  builtin?: BuiltinClient | null;
 }
 
 const MEDIA: Record<string, P2pMediaType> = { MOVIE: "movie", TV: "tv", ANIME: "anime" };
@@ -50,7 +52,7 @@ export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
   let seeding = new Set<string>();
   if (manageClient) {
     try {
-      const client = await (deps.clientFor ?? (() => clientFromConfig(prisma, secrets)))();
+      const client = await (deps.clientFor ?? (() => clientFromConfig(prisma, secrets, deps.builtin ?? null)))();
       if (client) {
         const dropped = await previouslySeeding(prisma, settings.peerId, hashes);
         if (hashes.length > 0) seeding = await alignClient(client, shouldSeed, hashes);
@@ -102,10 +104,9 @@ export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
   log.info(`P2P index: ${next.publishedCount} listed, ${next.seedingCount} seeding${next.lastError ? ` (${next.lastError})` : ""}`);
 }
 
-async function clientFromConfig(prisma: PrismaClient, secrets: SecretBox): Promise<TorrentClient | null> {
+async function clientFromConfig(prisma: PrismaClient, secrets: SecretBox, builtin: BuiltinClient | null): Promise<TorrentClient | null> {
   const config = await prisma.downloadClientConfig.findFirst({ where: { isDefault: true } });
-  if (!config) return null;
-  return clientFromStoredConfig(config, (sealed) => secrets.decrypt(sealed));
+  return resolveClient(config, (sealed) => secrets.decrypt(sealed), builtin);
 }
 
 async function previouslySeeding(prisma: PrismaClient, peerId: string, keeping: string[]): Promise<string[]> {

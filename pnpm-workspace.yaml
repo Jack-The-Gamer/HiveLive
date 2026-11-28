@@ -13,9 +13,7 @@ onlyBuiltDependencies:
   - prisma
   - utp-native
 
-# Optional native speed-up for BullMQ; the pure-JS fallback is fine.
 ignoredBuiltDependencies:
-  - msgpackr-extract
   # Optional speed-ups for WebTorrent's WebSocket tracker client.
   - bufferutil
   - utf-8-validate

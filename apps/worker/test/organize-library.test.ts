@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestKv, testDatabaseUrl } from "@hivelive/runtime/testing";
+import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { createPrismaClient, type DownloadJob } from "@hivelive/db";
 import { loadWorkspaceEnv } from "@hivelive/shared/node";
 import { createOrganizer } from "../src/processors/organize-library.js";
@@ -10,8 +10,7 @@ import { sanitizeSegment } from "../src/library/naming.js";
 
 loadWorkspaceEnv();
 const prisma = createPrismaClient(testDatabaseUrl());
-/** Redis DB 15, or memory with HIVELIVE_TEST_RUNTIME=lite. */
-const kv = createTestKv();
+const { kv } = createTestRuntime(prisma);
 
 const tmp = mkdtempSync(join(tmpdir(), "hivelive-organize-"));
 const downloads = join(tmp, "downloads");

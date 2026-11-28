@@ -7,7 +7,7 @@ interface SessionData {
 }
 
 /**
- * Server-side sessions in Redis, or in memory and a file in lite mode (instantly revocable, unlike JWTs).
+ * Server-side sessions in the key-value store, i.e. the database (instantly revocable, unlike JWTs).
  * Only a SHA-256 of the token is stored, so a dump can't be replayed as cookies.
  * Expiry slides forward on each use.
  */

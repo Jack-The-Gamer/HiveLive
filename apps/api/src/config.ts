@@ -8,9 +8,7 @@ const envSchema = z.object({
   API_HOST: z.string().default("127.0.0.1"),
   API_PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-  /** Required by the separate API and worker; lite mode (one process) runs without it. */
-  REDIS_URL: z.string().optional(),
-  /** Serve the built web app from this folder too (lite mode does; the Docker setup uses Caddy instead). */
+  /** Serve the built web app from this folder too. */
   WEB_ROOT: z.string().optional(),
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   SESSION_TTL_DAYS: z.coerce.number().positive().default(30),
@@ -23,7 +21,9 @@ const envSchema = z.object({
   HW_ACCEL_DEVICE: z.string().default("/dev/dri/renderD128"),
   /** Preview streams (torrents watched while downloading) allowed at once. */
   MAX_PREVIEWS: z.coerce.number().int().min(1).max(16).default(2),
-  /** Port for incoming peer connections while previewing; 0 picks a free one each start. */
+  /** Port for incoming peer connections (streaming and the built-in download client); 0 picks a free one each start. */
+  TORRENT_PORT: z.coerce.number().int().min(0).max(65535).optional(),
+  /** The old name of TORRENT_PORT, still read. */
   PREVIEW_TORRENT_PORT: z.coerce.number().int().min(0).max(65535).default(0),
   /** "magnet-peers" turns off DHT/trackers (tests and the mock seeder). */
   PREVIEW_DISCOVERY: z.enum(["public", "magnet-peers"]).default("public"),
@@ -41,7 +41,6 @@ export interface Config {
   host: string;
   port: number;
   databaseUrl: string;
-  redisUrl: string | null;
   /** Built web app to serve, if any. */
   webRoot: string | null;
   sessionCookieSecure: boolean;
@@ -54,6 +53,8 @@ export interface Config {
   mediaRoot: string;
   /** Cache folder: artwork, converted streams, extracted subtitles. */
   cacheRoot: string;
+  /** Where the built-in download client saves, unless Settings names another folder. */
+  downloadsRoot: string;
   /** Where cached artwork is kept. */
   imageCacheDir: string;
   /** How many FFmpeg conversions may run at once (they're CPU-heavy). */
@@ -82,7 +83,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: e.API_HOST,
     port: e.API_PORT,
     databaseUrl: e.DATABASE_URL,
-    redisUrl: e.REDIS_URL || null,
     webRoot: e.WEB_ROOT ? resolveDataPath(e.WEB_ROOT) : null,
     // Secure cookies by default in production; plain http://localhost needs them off.
     sessionCookieSecure: e.SESSION_COOKIE_SECURE ? e.SESSION_COOKIE_SECURE === "true" : e.NODE_ENV === "production",
@@ -91,11 +91,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
     mediaRoot: resolveMediaRoot(env),
     cacheRoot: resolveDataPath(env.CACHE_ROOT || "./data/cache"),
+    downloadsRoot: resolveDataPath(env.DOWNLOADS_ROOT || "./data/downloads"),
     pluginsDir: resolveDataPath(env.PLUGINS_DIR || "./data/plugins"),
     imageCacheDir: join(resolveDataPath(env.CACHE_ROOT || "./data/cache"), "images"),
     maxTranscodes: e.MAX_TRANSCODES,
     hwAccel: { setting: e.HW_ACCEL, device: e.HW_ACCEL_DEVICE },
-    preview: { maxSessions: e.MAX_PREVIEWS, port: e.PREVIEW_TORRENT_PORT, discovery: e.PREVIEW_DISCOVERY },
+    preview: { maxSessions: e.MAX_PREVIEWS, port: e.TORRENT_PORT ?? e.PREVIEW_TORRENT_PORT, discovery: e.PREVIEW_DISCOVERY },
     publicUrl: e.HIVELIVE_PUBLIC_URL || null,
     allowLocalhostWebhooks: e.WEBHOOK_ALLOW_LOCALHOST === "true",
     imageHosts: allowedImageHosts(env),

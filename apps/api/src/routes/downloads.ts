@@ -15,7 +15,7 @@ export const downloadRoutes: FastifyPluginAsync<RouteDeps> = async (app, { downl
   app.get("/", () => downloads.list());
 
   /** Lets members know whether the Download button can work, without exposing settings. */
-  app.get("/client-status", async () => ({ configured: (await downloads.getConfig()) !== null }));
+  app.get("/client-status", async () => ({ configured: await downloads.hasClient() }));
 
   app.post("/", limit("addDownload"), async (req, reply) => {
     const { resultId } = addDownloadSchema.parse(req.body);

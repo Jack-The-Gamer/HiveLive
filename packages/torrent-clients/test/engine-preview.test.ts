@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebTorrent from "webtorrent";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PreviewEngine, PreviewEngineError } from "../src/preview/index.js";
+import { TorrentEngine, TorrentEngineError } from "../src/engine/index.js";
 
 const root = mkdtempSync(join(tmpdir(), "hl-preview-"));
 const movie = randomBytes(3 * 1024 * 1024 + 123);
 let seeder: WebTorrent;
 let magnet: string;
-let engine: PreviewEngine;
+let engine: TorrentEngine;
 
 beforeAll(async () => {
   // A torrent folder like a real release: the feature, a sample and a text file.
@@ -31,7 +31,7 @@ beforeAll(async () => {
     ),
   );
   magnet = `magnet:?xt=urn:btih:${infoHash}&dn=Some+Movie+2020&x.pe=127.0.0.1:${seeder.torrentPort}`;
-  engine = new PreviewEngine({ dataRoot: join(root, "preview"), discovery: "magnet-peers", metadataTimeoutMs: 15_000 });
+  engine = new TorrentEngine({ previewRoot: join(root, "preview"), discovery: "magnet-peers", metadataTimeoutMs: 15_000 });
 });
 
 afterAll(async () => {
@@ -40,7 +40,7 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("PreviewEngine", () => {
+describe("TorrentEngine streaming", () => {
   it("opens a magnet and lists its videos, largest first", async () => {
     const hash = await engine.open(magnet);
     expect(engine.name(hash)).toBe("Some Movie 2020");
@@ -119,11 +119,11 @@ describe("PreviewEngine", () => {
   });
 
   it("gives up when nobody has the torrent, and rejects junk", async () => {
-    const lonely = new PreviewEngine({ dataRoot: join(root, "lonely"), discovery: "magnet-peers", metadataTimeoutMs: 300 });
+    const lonely = new TorrentEngine({ previewRoot: join(root, "lonely"), discovery: "magnet-peers", metadataTimeoutMs: 300 });
     try {
       await expect(lonely.open(`magnet:?xt=urn:btih:${"ab".repeat(20)}`)).rejects.toMatchObject({ code: "NO_METADATA" });
       expect(lonely.openCount()).toBe(0);
-      await expect(lonely.open("not a torrent")).rejects.toBeInstanceOf(PreviewEngineError);
+      await expect(lonely.open("not a torrent")).rejects.toBeInstanceOf(TorrentEngineError);
     } finally {
       await lonely.close();
     }

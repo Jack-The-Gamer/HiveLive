@@ -1,15 +1,20 @@
+import { access, constants, mkdir } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import type { JobQueue, KeyValueStore } from "@hivelive/runtime";
 import { downloadViewInclude, toDownloadView, type DownloadClientConfig, type PrismaClient } from "@hivelive/db";
 import { publishEvent, type SecretBox } from "@hivelive/shared/node";
 import {
-  clientFromStoredConfig,
+  BuiltinUnavailableError,
   createTorrentClient,
   infoHashFromMagnet,
+  resolveClient,
   TorrentClientError,
+  type BuiltinClient,
   type TorrentClient,
 } from "@hivelive/torrent-clients";
 import type {
+  DownloadClientSettingsView,
   DownloadClientTestResult,
   DownloadClientView,
   DownloadView,
@@ -32,6 +37,10 @@ export interface DownloadServiceDeps {
   log: FastifyBaseLogger;
   /** organize-library queue (the worker consumes it). */
   organizeQueue: Pick<JobQueue<{ downloadJobId: string }>, "add">;
+  /** This process's built-in download client; null when the API runs on its own (--role api). */
+  builtin: BuiltinClient | null;
+  /** Where the built-in client saves unless Settings names a folder. */
+  downloadsRoot: string;
 }
 
 /** Turns download-client failures into a 502 whose message the user can act on. */
@@ -39,13 +48,14 @@ async function viaClient<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
+    if (err instanceof BuiltinUnavailableError) throw new HttpError(409, "BUILTIN_CLIENT_UNAVAILABLE", err.message);
     if (err instanceof TorrentClientError) throw new HttpError(502, "DOWNLOAD_CLIENT_ERROR", err.message);
     throw err;
   }
 }
 
 export class DownloadService {
-  private cachedClient: { key: string; client: TorrentClient } | null = null;
+  private cachedClient: { key: string; client: TorrentClient | null } | null = null;
 
   constructor(private readonly deps: DownloadServiceDeps) {}
 
@@ -69,7 +79,27 @@ export class DownloadService {
       savePath: c.savePath,
       remotePath: c.remotePath,
       localPath: c.localPath,
+      downloadLimitKib: c.downloadLimitKib,
+      uploadLimitKib: c.uploadLimitKib,
     };
+  }
+
+  async settingsView(): Promise<DownloadClientSettingsView> {
+    const config = await this.getConfig();
+    return {
+      client: config ? this.toClientView(config) : null,
+      builtin: { available: this.deps.builtin !== null, defaultSavePath: this.deps.downloadsRoot },
+    };
+  }
+
+  /** Whether downloads can be added: a client is saved, or the built-in one is there to fall back on. */
+  async hasClient(): Promise<boolean> {
+    return (await this.getConfig()) !== null || this.deps.builtin !== null;
+  }
+
+  /** Where the built-in client saves: the folder from Settings, or the downloads folder. */
+  private builtinSavePath(config: DownloadClientConfig | null): string {
+    return (config?.type === "builtin" && config.savePath) || this.deps.downloadsRoot;
   }
 
   /** password: undefined keeps the stored one, "" clears it. */
@@ -80,15 +110,18 @@ export class DownloadService {
 
   async saveConfig(input: ClientInput): Promise<DownloadClientView> {
     const existing = await this.getConfig();
+    if (input.type === "builtin") return this.saveBuiltin(input, existing);
     const data = {
       type: input.type,
-      baseUrl: input.baseUrl,
+      baseUrl: input.baseUrl ?? "",
       usernameEnc: input.username ? this.deps.secrets.encrypt(input.username) : null,
       passwordEnc: this.sealedPassword(input, existing),
       savePath: input.savePath || null,
       // A mapping only makes sense with both halves.
       remotePath: input.remotePath && input.localPath ? input.remotePath : null,
       localPath: input.remotePath && input.localPath ? input.localPath : null,
+      downloadLimitKib: null,
+      uploadLimitKib: null,
       isDefault: true,
     };
     const saved = existing
@@ -98,17 +131,41 @@ export class DownloadService {
     return this.toClientView(saved);
   }
 
+  private async saveBuiltin(input: ClientInput, existing: DownloadClientConfig | null): Promise<DownloadClientView> {
+    const data = {
+      type: "builtin",
+      baseUrl: "",
+      usernameEnc: null,
+      passwordEnc: null,
+      savePath: input.savePath || null,
+      remotePath: null,
+      localPath: null,
+      downloadLimitKib: input.downloadLimitKib || null,
+      uploadLimitKib: input.uploadLimitKib || null,
+      isDefault: true,
+    };
+    const saved = existing
+      ? await this.deps.prisma.downloadClientConfig.update({ where: { id: existing.id }, data })
+      : await this.deps.prisma.downloadClientConfig.create({ data });
+    this.cachedClient = null;
+    this.deps.builtin?.configure({ downloadLimitKib: saved.downloadLimitKib, uploadLimitKib: saved.uploadLimitKib });
+    return this.toClientView(saved);
+  }
+
   async deleteConfig(): Promise<void> {
     await this.deps.prisma.downloadClientConfig.deleteMany({});
     this.cachedClient = null;
+    // Back to the built-in client's defaults: no limits.
+    this.deps.builtin?.configure({ downloadLimitKib: null, uploadLimitKib: null });
   }
 
   /** Tests unsaved settings. An omitted password falls back to the stored one, so editing doesn't require re-typing it. */
   async testConfig(input: ClientInput): Promise<DownloadClientTestResult> {
+    if (input.type === "builtin") return this.testBuiltin(input.savePath || this.deps.downloadsRoot);
     const existing = await this.getConfig();
     const sealed = this.sealedPassword(input, existing);
     const client = createTorrentClient(input.type, {
-      baseUrl: input.baseUrl,
+      baseUrl: input.baseUrl ?? "",
       username: input.username || null,
       password: sealed ? this.deps.secrets.decrypt(sealed) : null,
     });
@@ -120,14 +177,29 @@ export class DownloadService {
     }
   }
 
+  /** The built-in client is there, and can write to the folder. */
+  private async testBuiltin(folder: string): Promise<DownloadClientTestResult> {
+    if (!this.deps.builtin) throw new HttpError(400, "BUILTIN_CLIENT_UNAVAILABLE", new BuiltinUnavailableError().message);
+    if (!isAbsolute(folder)) throw new HttpError(400, "DOWNLOAD_CLIENT_UNREACHABLE", "Enter a full folder path.");
+    try {
+      await mkdir(folder, { recursive: true });
+      await access(folder, constants.W_OK);
+    } catch {
+      throw new HttpError(400, "DOWNLOAD_CLIENT_UNREACHABLE", `HiveLive can't write to ${folder}.`);
+    }
+    return { ok: true, ...(await this.deps.builtin.test()) };
+  }
+
+  /** The saved client, or the built-in one when none is saved. */
   private async client(): Promise<TorrentClient> {
     const config = await this.getConfig();
-    if (!config) {
-      throw new HttpError(409, "NO_DOWNLOAD_CLIENT", "No download client is set up yet. An admin can add qBittorrent or Transmission in Settings.");
-    }
-    const key = `${config.id}:${config.updatedAt.getTime()}`;
+    const key = config ? `${config.id}:${config.updatedAt.getTime()}` : "none";
     if (this.cachedClient?.key !== key) {
-      this.cachedClient = { key, client: clientFromStoredConfig(config, (s) => this.deps.secrets.decrypt(s)) };
+      const client = await viaClient(async () => resolveClient(config, (s) => this.deps.secrets.decrypt(s), this.deps.builtin));
+      this.cachedClient = { key, client };
+    }
+    if (!this.cachedClient.client) {
+      throw new HttpError(409, "NO_DOWNLOAD_CLIENT", "No download client is set up yet. An admin can add qBittorrent or Transmission in Settings.");
     }
     return this.cachedClient.client;
   }
@@ -183,7 +255,8 @@ export class DownloadService {
     }
 
     const client = await this.client();
-    const config = (await this.getConfig())!;
+    const config = await this.getConfig();
+    const savePath = !config || config.type === "builtin" ? this.builtinSavePath(config) : config.savePath;
     const job = await prisma.downloadJob.create({
       data: {
         userId,
@@ -200,7 +273,7 @@ export class DownloadService {
 
     try {
       // The per-job tag lets the worker find torrents added by .torrent URL, whose hash we don't know yet.
-      await viaClient(() => client.add({ source, tags: ["hivelive", `hivelive-${job.id}`], savePath: config.savePath }));
+      await viaClient(() => client.add({ source, tags: ["hivelive", `hivelive-${job.id}`], savePath }));
     } catch (err) {
       await prisma.downloadJob.delete({ where: { id: job.id } });
       throw err;
@@ -245,7 +318,7 @@ export class DownloadService {
       throw new HttpError(409, "NOT_FINISHED", "Only finished downloads can be organized");
     }
     await this.deps.prisma.downloadJob.update({ where: { id }, data: { status: "ORGANIZING", errorMessage: null } });
-    await this.deps.organizeQueue.add("organize", { downloadJobId: id }, { removeOnComplete: 100, removeOnFail: 100 });
+    await this.deps.organizeQueue.add("organize", { downloadJobId: id });
     const view = await this.view(id);
     await this.publish({ type: "download:updated", download: view });
     return view;
@@ -254,7 +327,7 @@ export class DownloadService {
   async remove(id: string, deleteFiles: boolean, by: Actor): Promise<void> {
     const job = await this.findManageable(id, by);
     // With no client configured any more, just forget the job.
-    if (job.clientJobId && (await this.getConfig())) {
+    if (job.clientJobId && (await this.hasClient())) {
       const client = await this.client();
       await viaClient(() => client.remove([job.clientJobId!], deleteFiles));
     }

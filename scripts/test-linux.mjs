@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the test suite (or another pnpm command) in a Linux container with FFmpeg, against the dev
-// Postgres/Redis containers. Usage: pnpm test:linux [pnpm args...]   (default: test)
+// Postgres container. Usage: pnpm test:linux [pnpm args...]   (default: test)
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,7 +22,6 @@ const inDocker = (url) => url?.replace(/@(localhost|127\.0\.0\.1)(?=[:/])/, "@po
 const vars = {
   DATABASE_URL: inDocker(env.DATABASE_URL),
   DATABASE_URL_TEST: inDocker(env.DATABASE_URL_TEST),
-  REDIS_URL: "redis://redis:6379",
   HIVELIVE_MASTER_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", // throwaway, tests only
   CHECKPOINT_DISABLE: "1",
 };

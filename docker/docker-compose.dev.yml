@@ -1,4 +1,4 @@
-# Local development infrastructure. The API, worker and web app run on the host (`pnpm dev`).
+# Local development database. HiveLive (API, worker) and the web app run on the host (`pnpm dev`).
 # Start with `pnpm db:up` from the repo root. Ports are bound to localhost only.
 name: hivelive-dev
 
@@ -21,19 +21,5 @@ services:
       timeout: 3s
       retries: 20
 
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - redisdata:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
 volumes:
   pgdata:
-  redisdata:

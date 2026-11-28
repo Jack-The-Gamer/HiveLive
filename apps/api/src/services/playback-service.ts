@@ -56,7 +56,7 @@ export class PlaybackService {
           videoCodec: probe.video?.codec ?? null,
         },
       });
-      await this.deps.probeQueue.add("probe", { mediaFileId: file.id }, { removeOnComplete: 100, removeOnFail: 100 });
+      await this.deps.probeQueue.add("probe", { mediaFileId: file.id });
       return probe;
     } catch {
       return null; // unreadable file: the player falls back to trying it directly

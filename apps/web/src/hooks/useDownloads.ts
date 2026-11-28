@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { DownloadClientInput, DownloadView, ServerEvent } from "@hivelive/shared";
+import type { DownloadClientInput, DownloadClientSettingsView, DownloadView, ServerEvent } from "@hivelive/shared";
 import { api } from "../lib/api";
 import { connectRealtime, disconnectRealtime } from "../lib/realtime";
 
@@ -87,7 +87,7 @@ export function useSaveDownloadClient() {
   return useMutation({
     mutationFn: (input: DownloadClientInput) => api.downloadClient.save(input),
     onSuccess: (data) => {
-      qc.setQueryData(downloadKeys.clientSettings, data);
+      qc.setQueryData<DownloadClientSettingsView>(downloadKeys.clientSettings, (old) => old && { ...old, client: data.client });
       void qc.invalidateQueries({ queryKey: downloadKeys.clientStatus });
     },
   });
@@ -98,7 +98,7 @@ export function useRemoveDownloadClient() {
   return useMutation({
     mutationFn: api.downloadClient.remove,
     onSuccess: () => {
-      qc.setQueryData(downloadKeys.clientSettings, { client: null });
+      qc.setQueryData<DownloadClientSettingsView>(downloadKeys.clientSettings, (old) => old && { ...old, client: null });
       void qc.invalidateQueries({ queryKey: downloadKeys.clientStatus });
     },
   });

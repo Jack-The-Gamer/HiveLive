@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestKv, testDatabaseUrl } from "@hivelive/runtime/testing";
+import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { createPrismaClient, type DownloadJob } from "@hivelive/db";
 import type { ServerEvent } from "@hivelive/shared";
 import { EVENTS_CHANNEL, loadWorkspaceEnv, SecretBox } from "@hivelive/shared/node";
@@ -8,8 +8,7 @@ import { createDownloadSync } from "../src/download-sync.js";
 
 loadWorkspaceEnv();
 const prisma = createPrismaClient(testDatabaseUrl());
-/** Redis DB 15, or memory with HIVELIVE_TEST_RUNTIME=lite. */
-const kv = createTestKv();
+const { kv } = createTestRuntime(prisma);
 const secrets = new SecretBox(Buffer.alloc(32, 9));
 
 const HASH = "f".repeat(40);

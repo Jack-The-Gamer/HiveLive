@@ -36,8 +36,8 @@ export function StreamingSettings() {
         <p className="flex gap-2 rounded-lg bg-amber-400/10 p-3 text-sm text-amber-200/90">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            HiveLive's server connects to peers itself, not through your download client. If that runs behind a VPN, streaming won't use it:
-            peers will see this server's own IP address.
+            Streaming connects to peers from HiveLive's own server. If you use qBittorrent or Transmission behind a VPN, streaming doesn't go
+            through it: peers will see this server's own IP address.
           </span>
         </p>
         {save.error && <FormAlert>{save.error.message}</FormAlert>}

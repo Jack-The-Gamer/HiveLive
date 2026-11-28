@@ -1,4 +1,4 @@
-/** BullMQ queue names, shared by the API (producer) and worker (consumer). */
+/** Job queue names, shared by the API (producer) and worker (consumer). */
 export const QUEUES = {
   system: "system",
   organizeLibrary: "organize-library",

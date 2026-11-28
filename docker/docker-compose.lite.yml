@@ -1,5 +1,6 @@
-# HiveLive lite mode: a single container with no Postgres or Redis, for small servers and NAS boxes
-# (Synology, Unraid, TrueNAS SCALE). See README → Lite mode for when to pick it over docker-compose.yml.
+# HiveLive lite mode: a single container with no database server, for small servers and NAS boxes
+# (Synology, Unraid, TrueNAS SCALE). Same image as docker-compose.yml; without DATABASE_URL it keeps its
+# database in /data/db (PGlite). See README → Lite mode for when to pick it over docker-compose.yml.
 #
 #   docker compose -f docker/docker-compose.lite.yml up -d --build
 #
@@ -12,11 +13,11 @@ services:
   hivelive:
     build:
       context: ..
-      dockerfile: docker/Dockerfile.lite
+      dockerfile: docker/Dockerfile
       args:
         # e.g. mesa-va-drivers for AMD GPUs (Intel's driver is already included).
         EXTRA_PACKAGES: ${EXTRA_PACKAGES:-}
-    image: hivelive-lite:local
+    image: hivelive:local
     restart: unless-stopped
     # Files HiveLive writes into the data folder are owned by this user (match your NAS/host user).
     user: "${PUID:-1000}:${PGID:-1000}"
@@ -28,7 +29,7 @@ services:
       # Set to "true" only behind a reverse proxy (it then trusts X-Forwarded-For for client IPs).
       TRUST_PROXY: ${TRUST_PROXY:-false}
       MAX_PREVIEWS: ${MAX_PREVIEWS:-2}
-      PREVIEW_TORRENT_PORT: ${PREVIEW_TORRENT_PORT:-0}
+      TORRENT_PORT: ${TORRENT_PORT:-${PREVIEW_TORRENT_PORT:-0}}
       NEW_EPISODE_CHECK_HOURS: ${NEW_EPISODE_CHECK_HOURS:-6}
       HW_ACCEL: ${HW_ACCEL:-auto}
       MAX_TRANSCODES: ${MAX_TRANSCODES:-3}

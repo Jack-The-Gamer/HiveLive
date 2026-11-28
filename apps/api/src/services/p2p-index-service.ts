@@ -75,7 +75,7 @@ export class P2pIndexService {
   }
 
   async enqueue(): Promise<void> {
-    await this.deps.jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {}, { removeOnComplete: 20, removeOnFail: 20 });
+    await this.deps.jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {});
   }
 
   /** True when `Authorization: Bearer` carries this server's network key. */

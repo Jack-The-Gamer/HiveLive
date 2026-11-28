@@ -76,6 +76,8 @@ describe("download client settings", () => {
       savePath: "/media/downloads",
       remotePath: null,
       localPath: null,
+      downloadLimitKib: null,
+      uploadLimitKib: null,
     });
 
     const row = await ctx.prisma.downloadClientConfig.findFirstOrThrow();

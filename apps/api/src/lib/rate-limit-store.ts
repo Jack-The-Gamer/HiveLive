@@ -2,8 +2,8 @@ import type { FastifyRateLimitOptions, FastifyRateLimitStore, FastifyRateLimitSt
 import type { KeyValueStore } from "@hivelive/runtime";
 
 /**
- * Login rate limits kept in the key-value store, for lite mode (no Redis): fixed windows counted with an atomic
- * incr, so parallel attempts can't slip past the limit. With Redis, the plugin's own Redis store is used instead.
+ * Rate limits kept in the key-value store: fixed windows counted with an atomic incr, so parallel attempts can't
+ * slip past the limit, and the count is shared by every process on the database.
  */
 export function kvRateLimitStore(kv: KeyValueStore, nameSpace: string): FastifyRateLimitStoreCtor {
   class KvRateLimitStore implements FastifyRateLimitStore {

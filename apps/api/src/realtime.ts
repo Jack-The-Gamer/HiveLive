@@ -17,7 +17,7 @@ function readCookie(header: string | undefined, name: string): string | undefine
 
 /**
  * Socket.IO at /socket.io. Only signed-in browsers can connect (same session cookie as the REST API).
- * Events published by the API or worker (on Redis, or in-process in lite mode) are relayed to every connected browser, except ones with a
+ * Events published by the API or worker (through the key-value store) are relayed to every connected browser, except ones with a
  * userId (your watch progress, notifications), which only reach that user's tabs and devices.
  */
 export async function attachRealtime(app: FastifyInstance, deps: { kv: KeyValueStore; sessions: SessionStore; trustProxy: boolean; publicUrl: string | null }) {

@@ -40,7 +40,8 @@ import { notificationRoutes } from "./routes/notifications.js";
 import { NotificationService } from "./services/notification-service.js";
 import { PluginManager, prismaPluginStore } from "@hivelive/plugins";
 import { notificationPluginRoutes, pluginSettingsRoutes } from "./routes/settings-plugins.js";
-import { PreviewEngine } from "@hivelive/torrent-clients/preview";
+import { TorrentEngine } from "@hivelive/torrent-clients/engine";
+import type { BuiltinClient } from "@hivelive/torrent-clients";
 import { join } from "node:path";
 import { LibraryService } from "./services/library-service.js";
 import { MetadataService } from "./services/metadata-service.js";
@@ -52,10 +53,16 @@ import { p2pCoordinatorRoutes, p2pSettingsRoutes } from "./routes/p2p-index.js";
 export interface AppDeps {
   config: Config;
   prisma: PrismaClient;
-  /** Sessions, caches and realtime events (Redis, or memory in lite mode). */
+  /** Sessions, caches and realtime events. */
   kv: KeyValueStore;
-  /** Queues for the worker's jobs (BullMQ, or the database in lite mode). The caller closes both. */
+  /** Queues for the worker's jobs. The caller closes both. */
   jobs: JobBackend;
+  /**
+   * The torrent engine and built-in download client, shared with the worker when both run in this process
+   * (the caller closes the engine). Without it, the API makes an engine for streaming only, and the built-in
+   * client is unavailable.
+   */
+  torrents?: { engine: TorrentEngine; builtin: BuiltinClient };
   /** Test hook: swap indexer adapters or timeouts. */
   indexerOptions?: Pick<IndexerServiceDeps, "adapters" | "timeoutMs">;
   /** Test hook: told about every route as it's registered (the route-guard test checks each one). */
@@ -101,8 +108,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(cookie);
   await app.register(rateLimit, {
     global: false, // opt-in per route
-    // Lite mode (no Redis) counts in its in-memory store.
-    ...(deps.kv.redis ? { redis: deps.kv.redis } : { store: kvRateLimitStore(deps.kv, "hl:ratelimit:") }),
+    store: kvRateLimitStore(deps.kv, "hl:ratelimit:"),
     nameSpace: "hl:ratelimit:",
     errorResponseBuilder: (_req, ctx) => ({
       statusCode: 429,
@@ -138,6 +144,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     indexers,
     log: app.log,
     organizeQueue,
+    builtin: deps.torrents?.builtin ?? null,
+    downloadsRoot: deps.config.downloadsRoot,
   });
   const subtitles = createSubtitleService({
     prisma: deps.prisma,
@@ -153,12 +161,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.addHook("onClose", () => transcodes.closeAll());
   const previews = new PreviewService({
     prisma: deps.prisma,
-    engine: new PreviewEngine({
-      dataRoot: join(deps.config.cacheRoot, "preview"),
-      port: deps.config.preview.port,
-      discovery: deps.config.preview.discovery,
-      log: (m) => app.log.warn(m),
-    }),
+    engine:
+      deps.torrents?.engine ??
+      new TorrentEngine({
+        previewRoot: join(deps.config.cacheRoot, "preview"),
+        port: deps.config.preview.port,
+        discovery: deps.config.preview.discovery,
+        log: (m) => app.log.warn(m),
+      }),
+    ownsEngine: !deps.torrents,
     indexers,
     downloads,
     playback,

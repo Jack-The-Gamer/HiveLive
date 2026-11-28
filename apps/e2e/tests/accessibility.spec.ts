@@ -107,6 +107,16 @@ for (const viewport of [
   }
 }
 
+test("Built-in download client settings", async () => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/settings");
+  const client = page.getByRole("region", { name: "Download client" });
+  // Only looked at, not saved: the other tests use qBittorrent.
+  await client.getByLabel("Client").selectOption({ label: "Built in (recommended)" });
+  await expect(client.getByLabel("Download limit (KiB/s)")).toBeVisible();
+  await expectNoViolations("Built-in download client settings");
+});
+
 test("Sign in page", async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/discover");

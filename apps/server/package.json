@@ -1,12 +1,14 @@
 {
-  "name": "@hivelive/lite",
+  "name": "@hivelive/server",
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node --watch --import tsx src/main.ts",
+    "dev:lite": "node --watch --import tsx src/main.ts --lite",
     "start": "tsx src/main.ts",
+    "start:lite": "tsx src/main.ts --lite",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -14,6 +16,7 @@
     "@hivelive/db": "workspace:*",
     "@hivelive/runtime": "workspace:*",
     "@hivelive/shared": "workspace:*",
+    "@hivelive/torrent-clients": "workspace:*",
     "@hivelive/worker": "workspace:*",
     "tsx": "^4.20.6"
   }

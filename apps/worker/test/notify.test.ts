@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createTestKv, testDatabaseUrl } from "@hivelive/runtime/testing";
+import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPrismaClient } from "@hivelive/db";
 import { AniListClient, createEpisodeSync, TmdbClient } from "@hivelive/metadata-adapters";
@@ -11,8 +11,7 @@ import { createNotifier } from "../src/processors/notify.js";
 
 loadWorkspaceEnv();
 const prisma = createPrismaClient(testDatabaseUrl());
-/** Redis DB 15, or memory with HIVELIVE_TEST_RUNTIME=lite. */
-const kv = createTestKv();
+const { kv } = createTestRuntime(prisma);
 const secrets = new SecretBox(Buffer.alloc(32, 9));
 
 let mock: Awaited<ReturnType<typeof startMockMetadata>>;

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { createPrismaClient, type PrismaClient } from "@hivelive/db";
 import type { JobBackend, KeyValueStore } from "@hivelive/runtime";
-import { createTestJobs, createTestKv, testDatabaseUrl, testRedisUrl, testRuntimeIsLite } from "@hivelive/runtime/testing";
+import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { loadWorkspaceEnv } from "@hivelive/shared/node";
 import { buildApp, type AppDeps } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
@@ -15,7 +15,7 @@ const TEST_MASTER_KEY = Buffer.alloc(32, 7).toString("base64");
 export interface TestContext {
   app: FastifyInstance;
   prisma: PrismaClient;
-  /** Redis DB 15, or memory with HIVELIVE_TEST_RUNTIME=lite. */
+  /** In the test database (Postgres, or PGlite with HIVELIVE_TEST_RUNTIME=lite). */
   kv: KeyValueStore;
   jobs: JobBackend;
   reset(): Promise<void>;
@@ -25,23 +25,34 @@ export interface TestContext {
 }
 
 export async function createTestContext(
-  options: Pick<AppDeps, "indexerOptions" | "onRoute"> & { mediaRoot?: string; env?: Record<string, string> } = {},
+  options: Pick<AppDeps, "indexerOptions" | "onRoute"> & {
+    mediaRoot?: string;
+    env?: Record<string, string>;
+    /** A shared torrent engine and built-in client, as one-process HiveLive has (the test closes the engine). */
+    torrents?: (prisma: PrismaClient) => AppDeps["torrents"];
+  } = {},
 ): Promise<TestContext> {
   loadWorkspaceEnv();
   const config = loadConfig({
     ...process.env,
     NODE_ENV: "test",
     DATABASE_URL: testDatabaseUrl(),
-    REDIS_URL: testRuntimeIsLite() ? "" : testRedisUrl(),
     HIVELIVE_MASTER_KEY: TEST_MASTER_KEY,
     MEDIA_ROOT: options.mediaRoot ?? join(tmpdir(), "hivelive-test-media"),
     CACHE_ROOT: join(tmpdir(), "hivelive-test-cache"),
     ...options.env,
   });
   const prisma = createPrismaClient(config.databaseUrl);
-  const kv = createTestKv();
-  const jobs = createTestJobs(prisma);
-  const app = await buildApp({ config, prisma, kv, jobs, indexerOptions: options.indexerOptions, onRoute: options.onRoute });
+  const { kv, jobs } = createTestRuntime(prisma);
+  const app = await buildApp({
+    config,
+    prisma,
+    kv,
+    jobs,
+    indexerOptions: options.indexerOptions,
+    onRoute: options.onRoute,
+    torrents: options.torrents?.(prisma),
+  });
 
   return {
     app,
@@ -50,7 +61,7 @@ export async function createTestContext(
     jobs,
     async reset() {
       await prisma.$executeRawUnsafe(
-        'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile", "AppSetting", "BackgroundJob", "P2pEntry" CASCADE',
+        'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile", "AppSetting", "BackgroundJob", "P2pEntry", "BuiltinTorrent" CASCADE',
       );
       await kv.flush();
     },

@@ -8,7 +8,7 @@ adds what's different on a NAS.
 
 | | Lite (`docker/docker-compose.lite.yml`) | Standard (`docker/docker-compose.yml`) |
 |---|---|---|
-| Containers | 1 | 5 (web, API, worker, Postgres, Redis) |
+| Containers | 1 | 2 (HiveLive, Postgres) |
 | Database | PGlite, stored as files in your data folder | Postgres in its own volume |
 | Settings needed | None | `POSTGRES_PASSWORD`, `HIVELIVE_MASTER_KEY` |
 | Suits | A household, low-power NAS boxes and boards | Many people at once, big libraries |
@@ -43,14 +43,14 @@ There's no published image yet, so the NAS builds it from the source:
 runs out of memory, build on a PC instead and copy the image across:
 
 ```bash
-docker buildx build --platform linux/arm64 -f docker/Dockerfile.lite -t hivelive-lite:local --load .
+docker buildx build --platform linux/arm64 -f docker/Dockerfile -t hivelive:local --load .
 ```
 
 ```bash
-docker save hivelive-lite:local -o hivelive-lite.tar
+docker save hivelive:local -o hivelive.tar
 ```
 
-Copy `hivelive-lite.tar` to the board, run `docker load -i hivelive-lite.tar` there, then start it with the
+Copy `hivelive.tar` to the board, run `docker load -i hivelive.tar` there, then start it with the
 compose command above without `--build`.
 
 ## 3. Folders and permissions
@@ -61,7 +61,8 @@ HiveLive needs one folder that holds both the organized library and the download
 hivelive/          ← HIVELIVE_DATA
   media/           ← the organized library (Movies/, TV/, Anime/)
   downloads/       ← where the download client saves
-  db/  cache/  plugins/  sessions.json  master.key   ← lite mode only
+  cache/  plugins/  master.key   ← HiveLive's own files (master.key only if HIVELIVE_MASTER_KEY isn't set)
+  db/              ← lite mode only: the database
 ```
 
 **Keep `media/` and `downloads/` in that one folder.** HiveLive hardlinks finished downloads into the library, so
@@ -86,7 +87,9 @@ Set these in `docker/.env` (copy `docker/.env.example` to create it):
 
 ## 4. The download client
 
-Point the download client at the same `downloads/` folder:
+HiveLive downloads torrents itself, into `downloads/`, so there's nothing to set up. If you'd rather use
+qBittorrent or Transmission (for example one already tied to a VPN), choose it under **Settings → Download client**
+and point it at the same `downloads/` folder:
 
 - **In the same compose file:** uncomment the `qbittorrent` service. In HiveLive's **Settings → Download
   client**, use `http://qbittorrent:8080` and save path `/data/downloads`. No path mapping is needed, because both
@@ -107,14 +110,13 @@ Point the download client at the same `downloads/` folder:
   Proxy**, or Nginx Proxy Manager on Unraid):
   - Forward to `http://<nas>:<HIVELIVE_PORT>`.
   - Allow WebSockets (on Synology: **Custom Header → Create → WebSocket**). Live updates use them.
-  - Set `SESSION_COOKIE_SECURE=true` in `docker/.env`. In lite mode, also set `TRUST_PROXY=true`, so login limits
-    count each visitor's address rather than the proxy's.
+  - Set `SESSION_COOKIE_SECURE=true` and `TRUST_PROXY=true` in `docker/.env`, so login limits count each
+    visitor's address rather than the proxy's.
 
 ## 6. Hardware-accelerated conversion
 
 HiveLive converts video the browser can't play. A GPU makes that much lighter. **Settings → Playback** shows
-which encoder is in use. Uncomment the GPU lines in the compose file (under `hivelive` in lite, `api` in
-standard), then restart:
+which encoder is in use. Uncomment the GPU lines under `hivelive` in the compose file, then restart:
 
 - **Synology:** Intel models with integrated graphics have `/dev/dri`; pass it through with `devices` and set
   `group_add` to the group that owns `/dev/dri/renderD128` (`stat -c %g /dev/dri/renderD128`). Models with an
@@ -159,7 +161,7 @@ standard), then restart:
 - **Lite mode says it can't write to the data folder:** `PUID`/`PGID` don't match the folder's owner, or the
   folder was created by Docker as root. Fix the owner (`chown -R <PUID>:<PGID> <folder>`) or the share
   permissions.
-- **Downloads finish but never show up in the library:** HiveLive can't see the download client's path. Check the
+- **Downloads finish but never show up in the library:** HiveLive can't see qBittorrent's or Transmission's path. Check the
   path mapping in **Settings → Download client**. The downloads page shows the path it tried.
 - **Files are copied, not hardlinked (disk use doubles):** `media/` and `downloads/` are on different mounts or
   shares. Put them in the one `HIVELIVE_DATA` folder.

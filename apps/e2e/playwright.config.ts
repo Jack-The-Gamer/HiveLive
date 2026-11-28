@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { E2E_URL } from "./config.js";
 
 /**
- * End-to-end tests (blueprint §14, Phase 6): a real browser against a throwaway lite-mode server (server.ts).
+ * End-to-end tests (blueprint §14, Phase 6): a real browser against a throwaway one-process server on PGlite (server.ts).
  *
  * The browser is an installed Edge (Windows) or Chrome (macOS, Linux): HiveLive's video is H.264, which
  * Playwright's own Chromium can't play. E2E_BROWSER picks another channel, e.g. E2E_BROWSER=msedge.
