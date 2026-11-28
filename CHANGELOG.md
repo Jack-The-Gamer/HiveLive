@@ -6,6 +6,7 @@ First release: roadmap phases 1 to 6 of [`docs/blueprint.md`](docs/blueprint.md)
 
 ### Search and downloads
 - Your own indexers: Jackett, Prowlarr, generic Torznab, or indexer plugins. HiveLive ships with none.
+- Optional P2P index: publish titles and torrent ids from your library, or search an index another HiveLive you trust is running. Off until an admin turns it on. No video files are stored there.
 - One search across all of them, with filters for quality, seeders and size.
 - qBittorrent or Transmission as the download client, with live progress.
 - Finished downloads are organized into the library automatically, with hardlinks where possible.
@@ -35,5 +36,4 @@ First release: roadmap phases 1 to 6 of [`docs/blueprint.md`](docs/blueprint.md)
 - Accessibility (WCAG 2.2 AA): automated checks on every page, full keyboard use, and screen-reader support in the player.
 
 ### Not in this release
-- The P2P index from blueprint addendum 1.
 - Two-factor sign-in, adding members from the UI, and per-account sign-in lockout (see [`docs/security.md`](docs/security.md)).

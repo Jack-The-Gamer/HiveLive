@@ -9,7 +9,7 @@ import {
 } from "@hivelive/metadata-adapters";
 import { PluginManager, prismaPluginStore } from "@hivelive/plugins";
 import type { JobBackend, JobProcessor, KeyValueStore } from "@hivelive/runtime";
-import { QUEUES, type CheckEpisodesJobData, type EnrichJobData, type ProbeJobData, type QueueName } from "@hivelive/shared";
+import { QUEUES, type CheckEpisodesJobData, type EnrichJobData, type P2pIndexJobData, type ProbeJobData, type QueueName } from "@hivelive/shared";
 import { resolveDataPath, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
 import { createDownloadSync } from "./download-sync.js";
 import { enrichProcessor } from "./processors/enrich-metadata.js";
@@ -17,6 +17,7 @@ import { createNotifier } from "./processors/notify.js";
 import { createOrganizer, type OrganizeJobData } from "./processors/organize-library.js";
 import { createProber } from "./processors/probe-media.js";
 import { processSystemJob } from "./processors/system.js";
+import { syncP2pIndex } from "./p2p-sync.js";
 
 export interface WorkerDeps {
   prisma: PrismaClient;
@@ -79,6 +80,12 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
     data: {},
     opts: { removeOnComplete: 50, removeOnFail: 50 },
   });
+  await jobs.schedule<P2pIndexJobData>(QUEUES.p2pIndex, "p2p-index", 15 * 60_000, {
+    name: "sync",
+    data: {},
+    opts: { removeOnComplete: 20, removeOnFail: 20 },
+  });
+  await jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {}, { removeOnComplete: 20, removeOnFail: 20 });
 
   const processors: Partial<Record<QueueName, { processor: JobProcessor<never>; concurrency: number }>> = {
     [QUEUES.system]: { processor: processSystemJob, concurrency: 2 },
@@ -90,6 +97,10 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
     [QUEUES.probeMedia]: { processor: prober.processor, concurrency: 2 },
     // Uses the same rate-limited providers as enrichment.
     [QUEUES.checkEpisodes]: { processor: notifier.processor, concurrency: 1 },
+    [QUEUES.p2pIndex]: {
+      processor: async () => syncP2pIndex({ prisma, secrets, kv, log: console }),
+      concurrency: 1,
+    },
   };
   for (const [queue, { processor, concurrency }] of Object.entries(processors)) {
     jobs.work(queue, processor, {
@@ -109,7 +120,7 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
   downloadSync.start();
 
   console.log(
-    `HiveLive worker: queues ${Object.keys(processors).join(", ")}; library at ${mediaRoot}; syncing downloads every 2s; new episodes every ${checkHours}h`,
+    `HiveLive worker: queues ${Object.keys(processors).join(", ")}; library at ${mediaRoot}; syncing downloads every 2s; new episodes every ${checkHours}h; P2P index every 15m`,
   );
 
   return {

@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { isPgliteUrl, openPglite, pgliteAdapter } from "./pglite.js";
 
 export * from "@prisma/client";
+export { loadP2pConfig, replacePeerEntries, saveP2pSettings, saveP2pStatus, searchP2pEntries, type AnnouncedEntry, type P2pConfig } from "./p2p-index.js";
 export { downloadViewInclude, notificationViewInclude, toDownloadView, toNotificationView } from "./views.js";
 export { isPgliteUrl, migratePglite } from "./pglite.js";
 

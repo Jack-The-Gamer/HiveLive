@@ -36,6 +36,7 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - done: load tests for conversions running at once, and `pnpm bench:transcodes` to find how many this machine can handle
   - done: end-to-end tests in a real browser (Playwright): first-run setup, settings, search, download, library, playback and resume
   - an accessibility pass: automated WCAG checks on every page, keyboard use throughout, and the player's controls (see [Accessibility](#accessibility))
+- **P2P index** ([addendum 1](docs/blueprint-addendum-1-p2p-index.md)), optional and off by default. Settings → P2P index. See [P2P index](#p2p-index).
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): web, API, worker, Postgres and Redis containers. Recommended when several people use it at once, or for big libraries.
@@ -415,6 +416,16 @@ docker compose -f docker/docker-compose.lite.yml exec hivelive node --import tsx
 
 For example, a desktop with an NVIDIA GPU kept 4 conversions of the test video above 4× playback speed on NVENC, and 4 above 2.7× on its 16-thread CPU.
 
+## P2P index
+
+HiveLive can search a second index built from libraries people choose to share, alongside Jackett, Prowlarr or Torznab. It is off until an admin turns it on under **Settings → P2P index**. HiveLive does not run a public index, and this one stores titles and torrent ids only — not video files, file paths or account names.
+
+- **Contribute** publishes the whole library, or only the titles you tick, and asks your download client to keep seeding those torrents. Only finished downloads that still have a torrent id can be listed. Pause seeding stops the upload and stops advertising you as a seeder. Turning contribution off removes your listings.
+- **Accept other HiveLive servers** lets other installs publish and search here. Give them the network key. They use this server's address as their coordinator URL.
+- **Coordinator URL** points this install at another HiveLive instead (or as well). Use that server's network key.
+- Search results from the index are badged **P2P Library** and are kept when the same torrent also came from a public indexer.
+- Transfers go peer to peer through the download client. Turn on that client's protocol encryption if you want the transfer encrypted. The coordinator never sees the file.
+
 ## Layout
 
 ```
@@ -460,10 +471,11 @@ examples/plugins/  Example plugins and how to write one
 - Hardware acceleration is detected by test encodes (not by probing devices), and decoding falls back to the CPU per file when the GPU can't decode a codec. The image includes Intel's VA-API driver, so in Docker Intel GPUs are best used through VA-API; QSV is only tried if VA-API isn't available.
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.
+- The P2P index (addendum 1) is a coordinator you run, not a public DHT and not a service HiveLive operates. Phase 2 lists titles and infohashes and seeds through the download client you already configured. Ranking, verification and incentives (the addendum's phase 3) are not built. Protocol encryption of the transfer is the download client's setting.
 
 ## Legal use
 
-HiveLive is a generic tool, like the download clients and indexer managers it works with. It comes with no indexers, trackers or content of its own, and it doesn't host or redistribute anything: you add the indexers you use, and downloads go through your own download client. Torrenting is legal for plenty of things (public-domain films, Creative Commons media, Linux distributions, things you own), but what's legal depends on where you live and what you download, and that's up to you. HiveLive asks you to acknowledge this when you set it up. See [`docs/blueprint.md`](docs/blueprint.md) §18.
+HiveLive is a generic tool, like the download clients and indexer managers it works with. It comes with no indexers, trackers or content of its own, and it doesn't host or redistribute anything: you add the indexers you use, and downloads go through your own download client. The optional P2P index is empty until you turn it on, and it only lists what the HiveLive servers you connect choose to publish. Torrenting is legal for plenty of things (public-domain films, Creative Commons media, Linux distributions, things you own), but what's legal depends on where you live and what you download, and that's up to you. HiveLive asks you to acknowledge this when you set it up. See [`docs/blueprint.md`](docs/blueprint.md) §18.
 
 ## Licence
 

@@ -24,7 +24,7 @@ things. Anyone on the internet, and any other web page a member visits, is untru
 - **Signed out:** only `/health`, `/auth/status`, `/auth/setup`, `/auth/login` and `/auth/logout`.
 - **Members:** search, download, library, playback, streaming while downloading, subtitles, tracking, their own
   notifications and webhook. They see every download but can only pause, resume, organize or remove their own.
-- **Admins:** everything else: indexers, the download client, metadata and subtitle keys, plugins, streaming
+- **Admins:** everything else: indexers, the P2P index, the download client, metadata and subtitle keys, plugins, streaming
   and playback settings, fixing matches, deleting library items, and anyone's downloads.
 
 `apps/api/test/route-guards.test.ts` calls every registered route signed out and as a member. A route without a
@@ -48,7 +48,7 @@ that only allows scripts, media and connections from HiveLive itself, `X-Frame-O
 
 ## Rate limits
 
-Per client IP (`apps/api/src/lib/rate-limits.ts`):
+Per client IP, and each row has its own counter (`apps/api/src/lib/rate-limits.ts`):
 
 | What | Limit |
 |---|---|
@@ -59,6 +59,8 @@ Per client IP (`apps/api/src/lib/rate-limits.ts`):
 | Starting a stream while downloading | 10 per minute |
 | Starting a conversion (seeking starts a new one) | 60 per minute |
 | Saving or testing a webhook | 10 per minute |
+| Publishing to this server's P2P index | 20 per minute |
+| Searching this server's P2P index | 60 per minute |
 
 Behind a proxy, client IPs come from `X-Forwarded-For` only when `TRUST_PROXY=true`. The standard Docker setup
 sets it, because only Caddy can reach the API.
@@ -83,7 +85,16 @@ sets it, because only Caddy can reach the API.
 
 Indexer API keys, download-client passwords, the TMDB key, OpenSubtitles credentials and webhook URLs are
 encrypted with AES-256-GCM using `HIVELIVE_MASTER_KEY` (lite mode: `master.key` in the data folder). They're
-never sent back to the browser. Back the key up separately from the database.
+never sent back to the browser. The P2P index network key is encrypted the same way, and is shown to admins,
+because other HiveLive servers need it. Back the master key up separately from the database.
+
+## P2P index
+
+`POST /api/v1/p2p/announce` and `GET /api/v1/p2p/search` are for other HiveLive servers, not for browsers. They
+accept a `Bearer` network key instead of a session. With no key and no session they answer 401, so they are not
+public. A signed-in user without the key is refused. The index stores titles, infohashes and a random peer id.
+It does not store account names, file paths or video. The coordinator address is chosen by an admin, the same
+way an indexer URL is.
 
 ## Dependencies
 

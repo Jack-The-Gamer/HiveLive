@@ -362,3 +362,42 @@ enum BackgroundJobStatus {
   COMPLETED
   FAILED
 }
+
+/// One torrent in the P2P index. Metadata and an infohash only — never a file path or a user.
+model P2pEntry {
+  infoHash        String   @id
+  title           String
+  /// Lowercased title plus year and episode code, for search.
+  normalizedTitle String
+  /// "movie" | "tv" | "anime"
+  mediaType       String
+  year            Int?
+  season          Int?
+  episode         Int?
+  /// "2160p" | "1080p" | "720p" | "480p"
+  quality         String?
+  /// ISO 639-1, when the file probe knew it.
+  language        String?
+  tmdbId          Int?
+  sizeBytes       BigInt
+  /// sha256 of the fields above, so a later check can see whether metadata changed.
+  metadataHash    String
+  updatedAt       DateTime @updatedAt
+  announcements   P2pAnnouncement[]
+
+  @@index([normalizedTitle])
+}
+
+/// A server that currently lists this torrent. peerId is random, not an account.
+model P2pAnnouncement {
+  infoHash String
+  peerId   String
+  /// That server says its download client is seeding this torrent.
+  seeding  Boolean
+  lastSeen DateTime
+  entry    P2pEntry @relation(fields: [infoHash], references: [infoHash], onDelete: Cascade)
+
+  @@id([infoHash, peerId])
+  @@index([peerId])
+  @@index([lastSeen])
+}

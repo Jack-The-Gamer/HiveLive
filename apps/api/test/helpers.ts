@@ -50,7 +50,7 @@ export async function createTestContext(
     jobs,
     async reset() {
       await prisma.$executeRawUnsafe(
-        'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile", "AppSetting", "BackgroundJob" CASCADE',
+        'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile", "AppSetting", "BackgroundJob", "P2pEntry" CASCADE',
       );
       await kv.flush();
     },

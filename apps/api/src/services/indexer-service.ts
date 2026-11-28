@@ -13,6 +13,8 @@ import type { PluginManager } from "@hivelive/plugins";
 import { PluginIndexerAdapter } from "./plugin-indexer.js";
 import {
   parseQuality,
+  P2P_INDEX_NAME,
+  SEARCH_CACHE_GENERATION_KEY,
   type IndexerHealth,
   type IndexerSearchStatus,
   type IndexerTestResult,
@@ -54,7 +56,6 @@ const CACHE_TTL_SECONDS = 600;
 /** Longer than the search cache, so results on screen stay downloadable for a while. */
 const RESULT_TTL_SECONDS = 6 * 3600;
 const resultKey = (id: string) => `hl:result:${id}`;
-const CACHE_GENERATION_KEY = "hl:search:gen";
 const MAX_RESULTS = 300;
 /** Circuit breaker: after this many failures in a row, skip the indexer for PAUSE_MS. */
 const FAILURE_THRESHOLD = 3;
@@ -66,15 +67,32 @@ function dedupeKey(r: StoredResult): string {
   return r.infoHash ?? `t:${r.title.toLowerCase().replace(/\W+/g, " ").trim()}|${r.sizeBytes}`;
 }
 
-/** Same torrent from several indexers: keep the copy with the healthiest swarm. */
+/** Same torrent from several indexers: keep the P2P listing when there is one, otherwise the healthiest swarm. */
 function dedupe(results: StoredResult[]): StoredResult[] {
   const best = new Map<string, StoredResult>();
-  for (const r of results) {
-    const key = dedupeKey(r);
+  for (const incoming of results) {
+    const key = dedupeKey(incoming);
     const existing = best.get(key);
-    if (!existing || r.seeders > existing.seeders) best.set(key, r);
+    if (!existing) {
+      best.set(key, incoming);
+      continue;
+    }
+    const winner = preferResult(existing, incoming);
+    const other = winner === existing ? incoming : existing;
+    if (winner.infoHash && winner.infoHash === other.infoHash) {
+      winner.seeders = Math.max(winner.seeders, other.seeders);
+      winner.leechers = Math.max(winner.leechers, other.leechers);
+    }
+    best.set(key, winner);
   }
   return [...best.values()];
+}
+
+function preferResult(existing: StoredResult, incoming: StoredResult): StoredResult {
+  const existingP2p = existing.indexerName === P2P_INDEX_NAME;
+  const incomingP2p = incoming.indexerName === P2P_INDEX_NAME;
+  if (incomingP2p !== existingP2p) return incomingP2p ? incoming : existing;
+  return incoming.seeders > existing.seeders ? incoming : existing;
 }
 
 function toPublic(r: StoredResult): SearchResult {
@@ -92,6 +110,10 @@ function toPublic(r: StoredResult): SearchResult {
   };
 }
 
+export interface P2pSearchSource {
+  search(q: string, type: SearchType): Promise<{ results: StoredResult[]; status: IndexerSearchStatus | null }>;
+}
+
 export interface IndexerServiceDeps {
   prisma: PrismaClient;
   kv: KeyValueStore;
@@ -101,6 +123,8 @@ export interface IndexerServiceDeps {
   timeoutMs?: number;
   /** For "plugin:<id>" indexers (blueprint §11). */
   plugins?: PluginManager;
+  /** HiveLive's own index, queried alongside Jackett/Prowlarr. Omitted in tests that don't use it. */
+  p2p?: P2pSearchSource;
 }
 
 /** Fans searches out to every enabled indexer in parallel, then merges, dedupes, caches and filters (blueprint §5.2). */
@@ -219,7 +243,7 @@ export class IndexerService {
 
   /** Call whenever indexer config changes so stale cached results aren't served. */
   async invalidateCache(): Promise<void> {
-    await this.deps.kv.incr(CACHE_GENERATION_KEY);
+    await this.deps.kv.incr(SEARCH_CACHE_GENERATION_KEY);
   }
 
   async search(params: SearchParams): Promise<SearchResponse> {
@@ -231,7 +255,7 @@ export class IndexerService {
   /** Full (unfiltered) result set for a query, from cache when possible. */
   private async combined(q: string, type: SearchType): Promise<CombinedResults & { cached: boolean }> {
     const { kv, prisma } = this.deps;
-    const gen = (await kv.get(CACHE_GENERATION_KEY)) ?? "0";
+    const gen = (await kv.get(SEARCH_CACHE_GENERATION_KEY)) ?? "0";
     const cacheKey = `hl:search:${gen}:${sha256(JSON.stringify([q.toLowerCase(), type]))}`;
 
     const hit = await kv.get(cacheKey);
@@ -241,10 +265,13 @@ export class IndexerService {
       where: { enabled: true },
       orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
     });
-    const perIndexer = await Promise.all(configs.map((c) => this.searchOne(c, q, type)));
+    const [perIndexer, p2p] = await Promise.all([
+      Promise.all(configs.map((c) => this.searchOne(c, q, type))),
+      this.deps.p2p ? this.deps.p2p.search(q, type) : Promise.resolve({ results: [], status: null }),
+    ]);
     const combined: CombinedResults = {
-      results: dedupe(perIndexer.flatMap((p) => p.results)),
-      indexers: perIndexer.map((p) => p.status),
+      results: dedupe([...p2p.results, ...perIndexer.flatMap((p) => p.results)]),
+      indexers: [...perIndexer.map((p) => p.status), ...(p2p.status ? [p2p.status] : [])],
     };
 
     // Don't cache a total outage; the next search should retry.

@@ -58,6 +58,10 @@ This creates a distributed, organized alternative to public trackers — priorit
 - Anti-abuse and quality control mechanisms.
 - Legal disclaimers and user education.
 
+## Phase 2 as built
+
+The index is off until an admin enables it. This HiveLive can keep the index itself, accept other HiveLive servers that share a network key, or point at a coordinator you run. It stores titles and infohashes, not files. Seeding stays in the download client you already use. A public DHT, end-to-end encryption beyond that client's protocol encryption, and phase 3 (ranking, verification, incentives) are not part of this version.
+
 ---
 
 Approved for inclusion in the main Design Blueprint.

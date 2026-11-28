@@ -11,8 +11,14 @@ export const RATE_LIMITS = {
   subtitleProvider: { max: 20, timeWindow: "1 minute" },
   startPreview: { max: 10, timeWindow: "1 minute" },
   startConversion: { max: 60, timeWindow: "1 minute" },
-  /** Webhook settings and test messages. */
+  /** Saving or testing a webhook. */
   webhook: { max: 10, timeWindow: "1 minute" },
+  /** Other HiveLive servers publishing their library to this index. */
+  p2pAnnounce: { max: 20, timeWindow: "1 minute" },
+  /** Other HiveLive servers searching this index. */
+  p2pSearch: { max: 60, timeWindow: "1 minute" },
 } as const;
 
-export const limit = (name: keyof typeof RATE_LIMITS) => ({ config: { rateLimit: RATE_LIMITS[name] } });
+export const limit = (name: keyof typeof RATE_LIMITS) => ({
+  config: { rateLimit: { ...RATE_LIMITS[name], groupId: name } },
+});

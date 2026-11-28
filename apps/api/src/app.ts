@@ -46,6 +46,8 @@ import { LibraryService } from "./services/library-service.js";
 import { MetadataService } from "./services/metadata-service.js";
 import { imageRoutes } from "./routes/images.js";
 import { metadataSettingsRoutes } from "./routes/settings-metadata.js";
+import { P2pIndexService } from "./services/p2p-index-service.js";
+import { p2pCoordinatorRoutes, p2pSettingsRoutes } from "./routes/p2p-index.js";
 
 export interface AppDeps {
   config: Config;
@@ -78,6 +80,7 @@ export interface RouteDeps extends AppDeps {
   tracking: TrackingService;
   notifications: NotificationService;
   plugins: PluginManager;
+  p2p: P2pIndexService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -117,6 +120,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.addHook("onClose", () => plugins.close());
   const secrets = new SecretBox(deps.config.masterKey);
+  const p2p = new P2pIndexService({ prisma: deps.prisma, secrets, kv: deps.kv, jobs: deps.jobs, log: app.log });
   const indexers = new IndexerService({
     prisma: deps.prisma,
     kv: deps.kv,
@@ -124,6 +128,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     log: app.log,
     plugins,
     ...deps.indexerOptions,
+    p2p,
   });
   const organizeQueue = deps.jobs.queue<{ downloadJobId: string }>(QUEUES.organizeLibrary);
   const downloads = new DownloadService({
@@ -200,6 +205,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     tracking,
     notifications,
     plugins,
+    p2p,
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -215,6 +221,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(subtitleStreamRoutes, { ...routeDeps, prefix: `${API_PREFIX}/stream` });
   await app.register(subtitleSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/subtitles` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
+  await app.register(p2pSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/p2p-index` });
+  await app.register(p2pCoordinatorRoutes, { ...routeDeps, prefix: `${API_PREFIX}/p2p` });
   await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });
   await app.register(metadataSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/metadata` });
   await app.register(imageRoutes, { ...routeDeps, prefix: `${API_PREFIX}/images` });

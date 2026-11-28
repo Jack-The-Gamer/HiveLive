@@ -7,6 +7,7 @@ export * from "./indexers.js";
 export * from "./library.js";
 export * from "./metadata.js";
 export * from "./notifications.js";
+export * from "./p2p-index.js";
 export * from "./playback.js";
 export * from "./plugins.js";
 export * from "./preview.js";

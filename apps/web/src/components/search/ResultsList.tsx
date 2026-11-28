@@ -1,6 +1,6 @@
 import { Check, Magnet } from "lucide-react";
 import { useState } from "react";
-import type { SearchResult } from "@hivelive/shared";
+import { P2P_INDEX_NAME, type SearchResult } from "@hivelive/shared";
 import { useDownloads } from "../../hooks/useDownloads";
 import { usePreviewSupport } from "../../hooks/usePreview";
 import { formatAge, formatBytes } from "../../lib/format";
@@ -40,6 +40,15 @@ function CopyMagnet({ result }: { result: SearchResult }) {
   );
 }
 
+function SourceName({ name }: { name: string }) {
+  if (name === P2P_INDEX_NAME) return <Badge tone="green">P2P Library</Badge>;
+  return (
+    <span className="truncate" title={name}>
+      {name}
+    </span>
+  );
+}
+
 export function ResultsList({ results }: { results: SearchResult[] }) {
   const { data: downloads } = useDownloads();
   const activeHashes = new Set(downloads?.filter((d) => d.status !== "FAILED").map((d) => d.infoHash));
@@ -74,8 +83,8 @@ export function ResultsList({ results }: { results: SearchResult[] }) {
                   </span>
                 </div>
               </td>
-              <td className="truncate px-4 py-2.5 whitespace-nowrap text-zinc-400" title={r.indexerName}>
-                {r.indexerName}
+              <td className="px-4 py-2.5 whitespace-nowrap text-zinc-400">
+                <SourceName name={r.indexerName} />
               </td>
               <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{formatBytes(r.sizeBytes)}</td>
               <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">
@@ -108,7 +117,7 @@ export function ResultsList({ results }: { results: SearchResult[] }) {
                   <span className={seederClass(r.seeders)}>{r.seeders}</span> seeders
                 </span>
                 <span>{formatAge(r.publishedAt)}</span>
-                <span className="truncate">{r.indexerName}</span>
+                <SourceName name={r.indexerName} />
               </div>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">

@@ -5,6 +5,7 @@ export const QUEUES = {
   enrichMetadata: "enrich-metadata",
   probeMedia: "probe-media",
   checkEpisodes: "check-episodes",
+  p2pIndex: "p2p-index",
 } as const;
 
 export interface ProbeJobData {
@@ -19,5 +20,8 @@ export interface EnrichJobData {
 export interface CheckEpisodesJobData {
   libraryItemId?: string;
 }
+
+/** Republish this server's library to the P2P index. The worker reads settings itself, so the payload is empty. */
+export type P2pIndexJobData = Record<string, never>;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

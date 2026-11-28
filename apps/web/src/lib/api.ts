@@ -23,6 +23,8 @@ import {
   type MetadataSettingsView,
   type PlaybackInfo,
   type PlaybackSettingsView,
+  type P2pIndexSettingsView,
+  type P2pSettingsUpdate,
   type ContinueWatchingEntry,
   type FollowedShowView,
   type NotificationPluginView,
@@ -269,5 +271,11 @@ export const api = {
     remove: (id: string) => request<void>("DELETE", `/settings/indexers/${id}`),
     test: (input: IndexerInput) => request<IndexerTestResult>("POST", "/settings/indexers/test", input),
     testSaved: (id: string) => request<IndexerTestResult>("POST", `/settings/indexers/${id}/test`),
+  },
+
+  p2pIndex: {
+    settings: () => request<P2pIndexSettingsView>("GET", "/settings/p2p-index"),
+    save: (input: P2pSettingsUpdate) => request<P2pIndexSettingsView>("PUT", "/settings/p2p-index", input),
+    publish: () => request<{ queued: true }>("POST", "/settings/p2p-index/sync"),
   },
 };

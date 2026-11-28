@@ -1,5 +1,6 @@
 import { DownloadClientSettings } from "../components/settings/DownloadClientSettings";
 import { IndexerSettings } from "../components/settings/IndexerSettings";
+import { P2pIndexSettings } from "../components/settings/P2pIndexSettings";
 import { MetadataSettings } from "../components/settings/MetadataSettings";
 import { NotificationSettings } from "../components/settings/NotificationSettings";
 import { PluginSettings } from "../components/settings/PluginSettings";
@@ -28,6 +29,7 @@ export function SettingsPage() {
       {user?.role === "ADMIN" ? (
         <>
           <IndexerSettings />
+          <P2pIndexSettings />
           <DownloadClientSettings />
           <MetadataSettings />
           <SubtitleSettings />
