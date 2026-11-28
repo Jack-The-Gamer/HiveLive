@@ -3,6 +3,8 @@
 Self-hosted media manager: search your own indexers, stream, and keep a clean library with metadata.
 Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/blueprint.md).
 
+**Version 0.1.0**, the first release ([changelog](CHANGELOG.md)). Free software under the [GNU AGPL v3](LICENSE).
+
 **Status:**
 - **Phase 1 is complete:**
   - foundations: login and first-run setup
@@ -458,3 +460,15 @@ examples/plugins/  Example plugins and how to write one
 - Hardware acceleration is detected by test encodes (not by probing devices), and decoding falls back to the CPU per file when the GPU can't decode a codec. The image includes Intel's VA-API driver, so in Docker Intel GPUs are best used through VA-API; QSV is only tried if VA-API isn't available.
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.
+
+## Legal use
+
+HiveLive is a generic tool, like the download clients and indexer managers it works with. It comes with no indexers, trackers or content of its own, and it doesn't host or redistribute anything: you add the indexers you use, and downloads go through your own download client. Torrenting is legal for plenty of things (public-domain films, Creative Commons media, Linux distributions, things you own), but what's legal depends on where you live and what you download, and that's up to you. HiveLive asks you to acknowledge this when you set it up. See [`docs/blueprint.md`](docs/blueprint.md) §18.
+
+## Licence
+
+Copyright (C) 2026 Jack-The-Gamer
+
+HiveLive is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+If you run a modified version of HiveLive for other people over a network, the AGPL asks you to offer them its source code.
