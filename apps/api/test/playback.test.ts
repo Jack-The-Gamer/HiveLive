@@ -23,8 +23,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await ctx.close();
-  rmSync(media, { recursive: true, force: true });
-  rmSync(cache, { recursive: true, force: true });
+  // Windows can keep a file locked for a moment after FFmpeg exits: retry instead of failing.
+  rmSync(media, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  rmSync(cache, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 beforeEach(async () => {
   await ctx.reset();

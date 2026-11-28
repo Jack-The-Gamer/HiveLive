@@ -94,6 +94,8 @@ never sent back to the browser. Back the key up separately from the database.
     client. No fixed version exists.
 - Prisma's CLI pins `deepmerge-ts` 7, which has a stack-exhaustion bug. It's overridden to 8. It only merges
   Prisma's own config file at build time.
+- Prisma's config loader pins `effect` 3.21.0, which has a ReDoS bug (GHSA-7589-6fvf-x4pw). It's overridden to
+  3.22.1 or later (same major version). It only runs when the Prisma CLI reads its own config.
 - Packages that run install scripts must be allowed in `onlyBuiltDependencies`.
 - No telemetry or analytics packages (blueprint §12).
 

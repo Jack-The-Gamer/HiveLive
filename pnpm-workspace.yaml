@@ -25,6 +25,9 @@ ignoredBuiltDependencies:
 overrides:
   # Prisma's CLI pins 7.x (stack exhaustion on recursive objects). It only merges Prisma's own config file.
   deepmerge-ts: ^8.0.2
+  # Prisma's config loader pins 3.21.0 (ReDoS in Schema.TemplateLiteral, GHSA-7589-6fvf-x4pw). Same major; it
+  # only reads Prisma's own config file when the CLI runs.
+  effect: ^3.22.1
 
 auditConfig:
   ignoreGhsas:
