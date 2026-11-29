@@ -7,6 +7,7 @@ import { useNotificationRealtime } from "../hooks/useNotifications";
 import { useWatchRealtime } from "../hooks/useWatch";
 import { Logo } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
+import { UpdateNotice } from "./UpdateNotice";
 
 export const NAV_ITEMS: Array<{ to: string; label: string; icon: LucideIcon }> = [
   { to: "/discover", label: "Discover", icon: Compass },
@@ -101,6 +102,7 @@ export function AppLayout() {
       </header>
 
       <main ref={main} id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 pt-6 pb-24 focus:outline-none md:px-10 md:py-10">
+        <UpdateNotice isAdmin={user?.role === "ADMIN"} />
         <Outlet />
       </main>
 

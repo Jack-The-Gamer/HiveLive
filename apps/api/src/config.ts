@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { allowedImageHosts, providerUrls } from "@hivelive/metadata-adapters";
-import { resolveDataPath, resolveMediaRoot } from "@hivelive/shared/node";
+import { appVersion, resolveDataPath, resolveMediaRoot } from "@hivelive/shared/node";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -31,6 +31,12 @@ const envSchema = z.object({
   HIVELIVE_PUBLIC_URL: z.url().optional().or(z.literal("")),
   /** Allow webhooks to localhost (off: a webhook mustn't be a way to reach the server itself). */
   WEBHOOK_ALLOW_LOCALHOST: z.enum(["true", "false"]).default("false"),
+  /** "false" turns update checks off for good (Settings can't turn them on). */
+  UPDATE_CHECK: z.enum(["true", "false"]).default("true"),
+  /** owner/name of the GitHub repository whose releases are checked (forks change it). */
+  UPDATE_CHECK_REPO: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "owner/name").default("Jack-The-Gamer/HiveLive"),
+  /** GitHub's API address (tests point it at a mock). */
+  UPDATE_CHECK_API: z.url().default("https://api.github.com"),
   HIVELIVE_MASTER_KEY: z
     .string({ error: "HIVELIVE_MASTER_KEY is required" })
     .refine((v) => Buffer.from(v, "base64").length === 32, "HIVELIVE_MASTER_KEY must be 32 bytes, base64-encoded"),
@@ -65,6 +71,10 @@ export interface Config {
   allowLocalhostWebhooks: boolean;
   /** Plugins folder (blueprint §11): one subfolder per plugin. */
   pluginsDir: string;
+  /** This HiveLive's version (appVersion). */
+  version: string;
+  /** Checking GitHub for a newer release (addendum 2, phase D). */
+  updates: { allowed: boolean; repo: string; apiUrl: string };
   /** Hosts the image cache may fetch from. */
   imageHosts: string[];
   /** Provider endpoints (overridable to point at mocks). */
@@ -99,6 +109,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     preview: { maxSessions: e.MAX_PREVIEWS, port: e.TORRENT_PORT ?? e.PREVIEW_TORRENT_PORT, discovery: e.PREVIEW_DISCOVERY },
     publicUrl: e.HIVELIVE_PUBLIC_URL || null,
     allowLocalhostWebhooks: e.WEBHOOK_ALLOW_LOCALHOST === "true",
+    version: appVersion(env),
+    updates: { allowed: e.UPDATE_CHECK === "true", repo: e.UPDATE_CHECK_REPO, apiUrl: e.UPDATE_CHECK_API.replace(/\/+$/, "") },
     imageHosts: allowedImageHosts(env),
     providers: providerUrls(env),
   };

@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)), phases A to C and the start of D: one runtime with no Redis, a built-in download client, plugins installed from the browser, and a portable build.
+One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)), phases A to D: one runtime with no Redis, a built-in download client, plugins installed from the browser, installers and release builds for Windows, macOS and Linux, and an update check.
+
+### Update check
+- Admins see when a newer HiveLive is out, with a link to its release, and Settings → Updates shows this version and the latest. It asks GitHub at most once a day while an admin uses HiveLive, sends nothing about your server, and can be turned off (`UPDATE_CHECK=false` turns it off for good). Nothing installs itself.
+
+### Linux and macOS installers, and release builds
+- `pnpm package --installer` also builds a Linux `.deb` (HiveLive in `/opt/hivelive`, the `hivelive` command, an apps-menu entry, and a systemd user service for starting at login) and, on a Mac, a `.dmg` with HiveLive.app (starts at login through a LaunchAgent).
+- A release workflow builds and smoke-tests every package on Windows, Linux (x64, ARM64) and macOS (Apple silicon, Intel), and drafts a GitHub release for a version tag.
+- FFmpeg for packages is pinned and checksum-verified (`scripts/fetch-ffmpeg.mjs`); on macOS it's built from pinned sources.
 
 ### Windows installer
 - `pnpm package --installer` builds a Windows installer (Inno Setup 6): per user with no admin prompt, Start menu shortcuts to open and stop HiveLive, and (on by default) starting it in the background at sign-in. Updating stops the running copy first; uninstalling keeps your data.

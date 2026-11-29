@@ -34,6 +34,8 @@ services:
       HW_ACCEL: ${HW_ACCEL:-auto}
       MAX_TRANSCODES: ${MAX_TRANSCODES:-3}
       HIVELIVE_PUBLIC_URL: ${HIVELIVE_PUBLIC_URL:-}
+      # "false" turns off checking GitHub for a newer release (Settings → Updates).
+      UPDATE_CHECK: ${UPDATE_CHECK:-true}
       TZ: ${TZ:-UTC}
     volumes:
       # One folder for db/, media/ and downloads/: hardlinks only work within a single mount.

@@ -16,3 +16,4 @@ export * from "./queues.js";
 export * from "./search.js";
 export * from "./subtitles.js";
 export * from "./tracking.js";
+export * from "./updates.js";

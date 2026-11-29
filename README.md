@@ -41,8 +41,9 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - done: one process, no Redis (phase A)
   - done: a [built-in download client](#the-built-in-download-client), used unless you choose qBittorrent or Transmission (phase B)
   - done: installing and removing plugins from the browser (phase C)
-  - started (phase D): a [portable build](#portable-build) with its own Node and FFmpeg, and a [Windows installer](#windows-installer)
-  - next: macOS and Linux installers and builds for every platform (in CI), update checks, and a first-run flow
+  - started (phase D): a [portable build](#portable-build) with its own Node and FFmpeg, [installers](#installers) for Windows, Linux (.deb) and macOS (.dmg), and a [release workflow](#releases) that builds them all
+  - done: [update checks](#updates) for admins (phase D is complete)
+  - next: the first-run flow (phase E)
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): HiveLive and Postgres containers. Recommended when several people use it at once, or for big libraries.
@@ -215,7 +216,7 @@ This runs HiveLive (API and worker, one process) on :3000 and the web app on htt
 pnpm package --ffmpeg C:/ffmpeg/bin
 ```
 
-- **`--ffmpeg`:** the folder with `ffmpeg` and `ffprobe` to bundle (licence files beside it come too). Prefer a GPL **shared** build, such as BtbN's `win64-gpl-shared` / `linux64-gpl-shared`: its libraries are stored once instead of inside both programs, which halves FFmpeg's size, and they're copied from beside the programs or from `../lib`. A static build works too. Not FFmpeg from a package manager (apt, Homebrew): it depends on the system's libraries. HiveLive needs a GPL build (software H.264 encoding uses x264). Without `--ffmpeg`, the build uses FFmpeg from PATH.
+- **`--ffmpeg`:** the folder with `ffmpeg` and `ffprobe` to bundle (licence files beside it come too). `node scripts/fetch-ffmpeg.mjs` gets the pinned one for this machine and prints that folder (see [Releases](#releases)), so `pnpm package --ffmpeg "$(node scripts/fetch-ffmpeg.mjs)"` works anywhere. Prefer a GPL **shared** build, such as BtbN's `win64-gpl-shared` / `linux64-gpl-shared`: its libraries are stored once instead of inside both programs, which halves FFmpeg's size, and they're copied from beside the programs or from `../lib`. A static build works too. Not FFmpeg from a package manager (apt, Homebrew): it depends on the system's libraries. HiveLive needs a GPL build (software H.264 encoding uses x264). Without `--ffmpeg`, the build uses FFmpeg from PATH.
 - **`--node`:** the Node binary to bundle (default: the one running the script). `--out` picks the folder.
 - **Inside:** `hivelive.cmd` (Windows) or `hivelive` (macOS/Linux), `node`, `app/` (the server with only what it loads at runtime, compiled to JavaScript), `web/`, `ffmpeg/bin/`, `README.txt` and the licence.
 - **Running it:** the launcher starts HiveLive on http://localhost:8080 and opens it in the browser, or just opens it if it's already running. Its window shows the log; closing it stops HiveLive.
@@ -223,9 +224,13 @@ pnpm package --ffmpeg C:/ffmpeg/bin
 - **One platform per build:** Prisma's engine, argon2 and WebTorrent's network modules are native, so build on each OS and CPU you want a package for.
 - **Size (Windows x64):** about 385 MB unpacked with a shared FFmpeg build: Node 89 MB, the app 108 MB, FFmpeg 188 MB. To keep it small, the build leaves out the Prisma CLI (HiveLive applies migrations itself), anything only optional peer dependencies pull in, Prisma's engines for other databases and edge runtimes, source maps, type declarations and readmes, and the TypeScript loader.
 
-### Windows installer
+### Installers
 
-`pnpm package --ffmpeg <folder> --installer` also builds `dist/hivelive-<version>-windows-x64-setup.exe` (about 95 MB) from the portable build, with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`; the script finds it, or set `ISCC`). The script is `installer/windows/hivelive.iss`.
+`pnpm package --ffmpeg <folder> --installer` also builds this OS's installer from the portable build (`scripts/installers.mjs`). Each OS builds its own.
+
+#### Windows
+
+`dist/hivelive-<version>-windows-x64-setup.exe` (about 95 MB), with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`; the script finds it, or set `ISCC`). The script is `installer/windows/hivelive.iss`.
 
 - **Per user, no admin prompt:** it installs into `%LOCALAPPDATA%\Programs\HiveLive`; data stays in `%LOCALAPPDATA%\HiveLive`.
 - **Start menu:** **HiveLive** starts it in the background if it isn't running and opens it in the browser; **Stop HiveLive** shuts it down.
@@ -234,7 +239,39 @@ pnpm package --ffmpeg C:/ffmpeg/bin
 - **Uninstalling** (Settings → Apps) stops it and removes the app and shortcuts. Your data folder stays; delete it yourself if you want everything gone.
 - **Unsigned** for now, so Windows SmartScreen warns before it runs (choose **More info → Run anyway**).
 
+#### Linux (.deb)
+
+`dist/hivelive_<version>_amd64.deb` (or `arm64`; about 110 MB), built with `dpkg-deb`. For Debian 11+, Ubuntu 22.04+ and their relatives.
+
+- **Installs** HiveLive into `/opt/hivelive`, the `hivelive` command, a HiveLive entry in the apps menu, and a systemd user service. It needs OpenSSL 3 (`libssl3`, or `libssl3t64` on Ubuntu 24.04+), which `apt install ./hivelive_….deb` adds if it's missing.
+- **Data** stays in `~/.local/share/hivelive`, per user.
+- **Start at login:** `systemctl --user enable --now hivelive` (and `loginctl enable-linger "$USER"` to keep it running after you log out). The package doesn't switch that on for every user itself. Without the service, the menu entry starts it in the background.
+- **Updating:** install the newer `.deb`, then `systemctl --user restart hivelive`. **Removing** (`apt remove hivelive`) keeps your data.
+
+#### macOS (.dmg)
+
+`dist/hivelive-<version>-macos-arm64.dmg` (or `x64`), with **HiveLive.app**, built with `hdiutil`. Drag it to Applications and open it: the first time, it registers a LaunchAgent so HiveLive runs in the background now and at every login, then opens it in the browser. Data is in `~/Library/Application Support/HiveLive`. It's signed ad hoc only (Apple silicon needs a signature to run anything), so Gatekeeper asks first: right-click → **Open**. To remove it: run `HiveLive.app/Contents/Resources/hivelive/hivelive --stop`, delete `~/Library/LaunchAgents/io.github.jack-the-gamer.hivelive.plist` and the app. *Built and tested by the release workflow only (no Mac here).*
+
+#### Starting and stopping
+
 The app side, usable from any build: `--background` starts HiveLive as a hidden process logging to `DATA_DIR/logs/hivelive.log` (or does nothing if it's already running) and returns at once; `--stop` asks a running one to shut down cleanly, through a local pipe only your user can reach (stopping it by killing the process could leave the database half-written); `--open` opens it in the browser.
+
+### Updates
+
+Admins see a notice when a newer HiveLive is published, linking to its release (with the installers), and **Settings → Updates** shows this version and the latest one. Nothing updates itself: install the newer version as you installed this one.
+
+- **What it sends:** while an admin uses HiveLive, at most once a day (or with **Check now**), one request to GitHub's API for the latest release of `UPDATE_CHECK_REPO` (default `Jack-The-Gamer/HiveLive`), with a generic `User-Agent` and nothing about this server. Drafts and pre-releases are ignored.
+- **Turning it off:** the switch in Settings → Updates, or `UPDATE_CHECK=false` (in `.env`, `docker/.env` or `settings.env`), which Settings can't override.
+- **The version** comes from `package.json` in a checkout or Docker, and from the package's own marker in an installed build.
+
+### Releases
+
+`.github/workflows/release.yml` builds every package on its own OS and CPU: Windows x64, Linux x64 and ARM64, macOS Apple silicon and Intel. Each gets its pinned FFmpeg, the portable build (`.zip`/`.tar.gz`), its installer, and a smoke test (`scripts/smoke-package.mjs`: starts it in the background with a throwaway data folder, checks it answers and serves the web app, checks FFmpeg has x264, and stops it with `--stop`).
+
+- **Run it by hand** (Actions → Release → Run workflow) to build and test; the packages are kept as the run's artifacts.
+- **Push a tag** `v<version>` matching `package.json` to also draft a GitHub release with every package and a `SHA256SUMS`. Nothing is published until you publish the draft.
+- **FFmpeg** is pinned in `scripts/ffmpeg-builds.json`: Windows and Linux use BtbN's GPL shared builds from one dated release, checked against their SHA-256s; macOS builds FFmpeg and x264 from pinned source commits (`scripts/build-ffmpeg-macos.sh`, about 20 minutes, cached between runs). `node scripts/fetch-ffmpeg.mjs --pin` moves the Windows/Linux pin to BtbN's newest build of the same FFmpeg series (dated releases don't last forever; a missing one fails the build with that hint).
+- **Runners:** `ubuntu-24.04-arm` (Linux ARM64) and `macos-15-intel` are GitHub-hosted labels; ARM Linux runners may need a public repository or a paid plan.
 
 ### End-to-end tests
 

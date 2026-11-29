@@ -19,6 +19,8 @@ export const RATE_LIMITS = {
   p2pSearch: { max: 60, timeWindow: "1 minute" },
   /** Uploading a plugin (unpacked and checked on the server). */
   pluginInstall: { max: 10, timeWindow: "1 minute" },
+  /** "Check now" for updates (asks GitHub, which limits callers). */
+  updateCheck: { max: 10, timeWindow: "1 minute" },
 } as const;
 
 export const limit = (name: keyof typeof RATE_LIMITS) => ({

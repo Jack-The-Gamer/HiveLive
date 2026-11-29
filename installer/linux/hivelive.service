@@ -1,0 +1,19 @@
+# HiveLive as a systemd user service (installed by the .deb to /usr/lib/systemd/user/).
+# Start it now and at every login:   systemctl --user enable --now hivelive
+# Stop it:                           systemctl --user stop hivelive
+# Its log:                           journalctl --user -u hivelive
+# For it to keep running after you log out (e.g. a home server): loginctl enable-linger "$USER"
+[Unit]
+Description=HiveLive media library and downloads
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/hivelive/app
+ExecStart=/opt/hivelive/node /opt/hivelive/app/src/main.js
+# SIGTERM: HiveLive saves downloads and closes its database before exiting.
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

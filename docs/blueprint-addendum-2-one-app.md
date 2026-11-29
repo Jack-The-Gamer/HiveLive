@@ -1,7 +1,7 @@
 # HiveLive — Networked Media Manager
 ## Project Blueprint Addendum 2: One App (installer → add indexers → go)
 
-Status: **accepted; Phases A, B and C done, Phase D under way: portable build and Windows installer done (2026-11-28).** Decisions 1 and 2 are settled; 3–6 are open. Where this conflicts with
+Status: **accepted; Phases A to D done (2026-11-28); the release workflow hasn't run in CI yet. Next: Phase E (first run).** Decisions 1 and 2 are settled; 3–6 are open. Where this conflicts with
 `blueprint.md`, the decisions in [Decisions](#decisions) settle it.
 
 ## Goal
@@ -164,12 +164,25 @@ Progress:
     `node-linker=hoisted`. (pnpm's usual layout uses junctions, which Inno Setup follows, and its hidden hoisting
     folder linked back into the checkout.) A packaged build is recognised by `hivelive-package.json`, since
     shortcuts can't set `HIVELIVE_HOME`.
-  - Still to do: macOS `.dmg` with a LaunchAgent; Linux AppImage and `.deb` with a systemd user unit. Unsigned
-    until Decision 5.
-- **D3, CI builds — next:** a release workflow building each OS/CPU on its own runner, with FFmpeg builds fetched
-  by pinned version and checked against the publisher's checksums. BtbN's GPL shared builds cover Windows x64 and
-  Linux x64/ARM64; macOS needs another source (to be chosen).
-- **D4, update check — next.**
+  - Linux `.deb` (`dpkg-deb`): `/opt/hivelive`, `/usr/bin/hivelive`, a desktop entry and icons, and a systemd
+    user unit (`systemctl --user enable --now hivelive`; not enabled for every user by the package). Depends on
+    `libssl3 | libssl3t64`: Prisma's native query engine links OpenSSL 3. FFmpeg's library links are kept as links.
+    Tested in Docker: built in `node:22-bookworm`, installed with apt in a clean `debian:bookworm-slim`, started
+    in the background as an ordinary user, FFmpeg encoding, `--stop`, removal keeping data. About 108 MB.
+    No AppImage yet: the .deb and the portable `.tar.gz` cover it for now.
+  - macOS: `HiveLive.app` in a `.dmg` (`hdiutil`), signed ad hoc; opening it registers a LaunchAgent (run at
+    login, output to the usual log) and then opens the browser with `--wait --open`. Not tested here (no Mac):
+    the release workflow is its first build and smoke test.
+  - Unsigned until Decision 5.
+- **D3, CI builds — done, not yet run in CI:** `.github/workflows/release.yml` (manual, or a `v*` tag): Windows x64,
+  Linux x64/ARM64, macOS ARM64/Intel, each packaged with its installer, smoke-tested (`scripts/smoke-package.mjs`)
+  and uploaded; a tag also drafts a release with `SHA256SUMS`. FFmpeg (`scripts/fetch-ffmpeg.mjs`,
+  `scripts/ffmpeg-builds.json`): BtbN's GPL shared builds from one dated release with their SHA-256s for Windows and
+  Linux; built from pinned FFmpeg and x264 commits on macOS (decided: no third-party macOS binaries).
+- **D4, update check — done.** `UpdateService` (API) asks GitHub's API for `UPDATE_CHECK_REPO`'s latest release
+  (drafts and pre-releases excluded) only while an admin uses HiveLive, cached a day (an hour after a failure),
+  or on "Check now"; generic `User-Agent`, nothing else sent (§12). Settings → Updates (version, latest, switch);
+  a notice for admins, dismissible per version. `UPDATE_CHECK=false` locks it off. Nothing installs itself.
 - **Size — done:** 928 MB → 385 MB on Windows x64 (Node 89 MB, `app/` 108 MB, FFmpeg 188 MB).
   - HiveLive applies Postgres migrations itself (`migrateDatabase`: each pending `migration.sql`, recorded in Prisma's
     `_prisma_migrations` with Prisma's checksum and advisory lock, so `prisma migrate dev/status` treat them as their

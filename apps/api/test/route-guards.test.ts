@@ -81,6 +81,7 @@ describe("route guards", () => {
         "GET /api/v1/settings/plugins",
         "GET /api/v1/settings/preview",
         "GET /api/v1/settings/subtitles",
+        "GET /api/v1/settings/updates",
         "PATCH /api/v1/settings/indexers/:id",
         "POST /api/v1/library/:id/match",
         "POST /api/v1/library/:id/refresh",
@@ -92,12 +93,14 @@ describe("route guards", () => {
         "POST /api/v1/settings/metadata/test",
         "POST /api/v1/settings/p2p-index/sync",
         "POST /api/v1/settings/plugins",
+        "POST /api/v1/settings/updates/check",
         "PUT /api/v1/settings/download-client",
         "PUT /api/v1/settings/metadata",
         "PUT /api/v1/settings/p2p-index",
         "PUT /api/v1/settings/plugins/:id",
         "PUT /api/v1/settings/preview",
         "PUT /api/v1/settings/subtitles",
+        "PUT /api/v1/settings/updates",
       ]
     `);
   });

@@ -7,6 +7,7 @@ import { PluginSettings } from "../components/settings/PluginSettings";
 import { PlaybackSettings } from "../components/settings/PlaybackSettings";
 import { StreamingSettings } from "../components/settings/StreamingSettings";
 import { SubtitleSettings } from "../components/settings/SubtitleSettings";
+import { UpdateSettings } from "../components/settings/UpdateSettings";
 import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { useCurrentUser } from "../hooks/useAuth";
@@ -36,6 +37,7 @@ export function SettingsPage() {
           <PlaybackSettings />
           <StreamingSettings />
           <PluginSettings />
+          <UpdateSettings />
         </>
       ) : (
         <p className="text-sm text-zinc-400">Only admins can change server settings.</p>

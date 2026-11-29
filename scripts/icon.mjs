@@ -99,6 +99,26 @@ export function writeIco(path, sizes = [16, 32, 48, 256]) {
   writeFileSync(path, Buffer.concat([header, ...images]));
 }
 
-if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/").replace(/^(?=[A-Za-z]:)/, "/")}`) {
+/** A macOS .icns with PNG images (ic07–ic10: 128, 256, 512 and 1024 px, the last for 512@2x). */
+export function writeIcns(path) {
+  const entries = [
+    ["ic07", 128],
+    ["ic08", 256],
+    ["ic09", 512],
+    ["ic10", 1024],
+  ].map(([type, size]) => {
+    const data = png(size);
+    const head = Buffer.alloc(8);
+    head.write(type, 0, "ascii");
+    head.writeUInt32BE(8 + data.length, 4);
+    return Buffer.concat([head, data]);
+  });
+  const header = Buffer.alloc(8);
+  header.write("icns", 0, "ascii");
+  header.writeUInt32BE(8 + entries.reduce((n, e) => n + e.length, 0), 4);
+  writeFileSync(path, Buffer.concat([header, ...entries]));
+}
+
+if (import.meta.url ===`file://${process.argv[1]?.replace(/\\/g, "/").replace(/^(?=[A-Za-z]:)/, "/")}`) {
   writeIco(process.argv[2] ?? "hivelive.ico");
 }

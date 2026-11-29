@@ -10,7 +10,8 @@
  *     needs the API and worker in one process), so use qBittorrent or Transmission.
  *   - --open opens HiveLive in the browser once it's up, or straight away if it's already running.
  *   - --background starts it as a hidden process logging to DATA_DIR/logs/hivelive.log (unless it's already
- *     running) and returns; --stop asks a running one to shut down cleanly. Shortcuts and installers use these.
+ *     running) and returns; --stop asks a running one to shut down cleanly; --wait waits (up to 2 minutes) for one
+ *     something else is starting, e.g. launchd, without starting another. Shortcuts and installers use these.
  *   - Data: DATA_DIR (./data in a checkout; the OS's usual per-user folder in a packaged build), holding the
  *     database, master.key, media/, downloads/, cache/ and plugins/ unless those are set on their own, and an
  *     optional settings.env with any of the settings an .env file takes.
@@ -24,7 +25,7 @@ import type { Server } from "node:net";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { findWorkspaceRoot, loadWorkspaceEnv, resolveDataPath } from "@hivelive/shared/node";
-import { backgroundLog, controlPath, listenForStop, requestStop, startDetached } from "./control.js";
+import { backgroundLog, controlPath, isListening, listenForStop, requestStop, startDetached } from "./control.js";
 import {
   applyDefaults,
   browserUrl,
@@ -45,6 +46,7 @@ const { values: args } = parseArgs({
     open: { type: "boolean", default: false },
     background: { type: "boolean", default: false },
     stop: { type: "boolean", default: false },
+    wait: { type: "boolean", default: false },
   },
 });
 const role = args.role as "all" | "api" | "worker";
@@ -78,7 +80,21 @@ if (args.stop) {
 const host = process.env.API_HOST || "127.0.0.1";
 const port = Number(process.env.API_PORT) || 3000;
 const url = browserUrl(host, port);
-if ((args.open || args.background) && role !== "worker" && (await isRunning(healthUrl(host, port)))) {
+if (args.wait) {
+  const end = Date.now() + 120_000;
+  while (!(await isRunning(healthUrl(host, port)))) {
+    if (Date.now() > end) {
+      console.error(`HiveLive didn't start within 2 minutes. Its log: ${join(dataDir, "logs", "hivelive.log")}`);
+      process.exit(1);
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (args.open) openBrowser(url);
+  process.exit(0);
+}
+// Running already: its stop pipe answers (instant), or failing that, its address does.
+const running = async () => (await isListening(controlPath(dataDir))) || (await isRunning(healthUrl(host, port)));
+if ((args.open || args.background) && role !== "worker" && (await running())) {
   // Already running (e.g. started at sign-in): just show it.
   console.log(`HiveLive is already running at ${url}`);
   if (args.open) openBrowser(url);

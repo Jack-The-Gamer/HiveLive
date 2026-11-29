@@ -1,0 +1,25 @@
+{
+  "comment": "FFmpeg for packaged builds (scripts/fetch-ffmpeg.mjs). GPL builds: HiveLive's software H.264 encoding uses x264. Windows and Linux: BtbN's shared builds, pinned to one dated release and checked against these SHA-256s (from that release's checksums.sha256). macOS: built from these source commits (scripts/build-ffmpeg-macos.sh). Re-pin with: node scripts/fetch-ffmpeg.mjs --pin",
+  "btbn": {
+    "release": "autobuild-2026-11-28-13-45",
+    "version": "n9.1-6-gb2efecda3d",
+    "assets": {
+      "win32-x64": {
+        "file": "ffmpeg-n9.1-6-gb2efecda3d-win64-gpl-shared-9.1.zip",
+        "sha256": "5677b260405178e543c21bf579fdc8d0b527ebfcafc1cf4c319860b7397aed99"
+      },
+      "linux-x64": {
+        "file": "ffmpeg-n9.1-6-gb2efecda3d-linux64-gpl-shared-9.1.tar.xz",
+        "sha256": "a207ab53b600655f9cd70580bc555adc6e7bcc8c32ac476599f6b7a926bfa928"
+      },
+      "linux-arm64": {
+        "file": "ffmpeg-n9.1-6-gb2efecda3d-linuxarm64-gpl-shared-9.1.tar.xz",
+        "sha256": "393c9740a96ded9af24f349abb4eda64ac58866294693a288f8cec06310c86b5"
+      }
+    }
+  },
+  "source": {
+    "ffmpeg": { "repo": "https://github.com/FFmpeg/FFmpeg.git", "ref": "n9.1", "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5" },
+    "x264": { "repo": "https://code.videolan.org/videolan/x264.git", "ref": "stable", "commit": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55" }
+  }
+}

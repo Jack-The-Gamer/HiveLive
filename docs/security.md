@@ -62,6 +62,7 @@ Per client IP, and each row has its own counter (`apps/api/src/lib/rate-limits.t
 | Publishing to this server's P2P index | 20 per minute |
 | Searching this server's P2P index | 60 per minute |
 | Uploading a plugin | 10 per minute |
+| Checking for updates now | 10 per minute |
 
 Behind a proxy, client IPs come from `X-Forwarded-For` only when `TRUST_PROXY=true`. Set it only when HiveLive
 is reachable through your reverse proxy alone; otherwise anyone could pick their own IP. Counts are kept in the
@@ -82,6 +83,10 @@ database, so they're shared when the API and worker run separately.
   declares, plus an address the user gave them (a notification plugin's server), which gets the same checks as a
   webhook. A plugin that tries any other host is switched off. Redirects aren't followed for them. They're still
   code you install, so only install plugins you trust.
+- **Update check:** while an admin uses HiveLive, at most once a day (or on "Check now"), one GET to GitHub's API
+  for the configured repository's latest release, with a generic `User-Agent: HiveLive` and nothing else: no
+  cookies, ids, version or counts. Admins turn it off in Settings → Updates; `UPDATE_CHECK=false` turns it off
+  for good. Nothing is downloaded or installed automatically.
 
 ## Stored secrets
 

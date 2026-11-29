@@ -39,7 +39,11 @@ export async function listenForStop(path: string, onStop: () => void): Promise<S
   });
 }
 
-function isListening(path: string): Promise<boolean> {
+/**
+ * Whether a HiveLive is running on this data folder: its stop pipe answers. Instant however busy the server is,
+ * unlike an HTTP request.
+ */
+export function isListening(path: string): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection(path);
     socket.once("connect", () => {

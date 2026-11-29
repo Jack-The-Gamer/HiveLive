@@ -9,8 +9,9 @@
 //             Without it, the build uses whatever FFmpeg the machine has on PATH.
 //   --node    the Node binary to include (default: the one running this script).
 //   --out     where to put it (default: dist/hivelive-<version>-<os>-<arch>).
-//   --installer  also build this OS's installer next to it (Windows: Inno Setup 6, installer/windows/hivelive.iss;
-//             ISCC is found on PATH, in its usual folders, or from the ISCC variable).
+//   --installer  also build this OS's installer next to it (scripts/installers.mjs): Windows setup.exe (Inno Setup 6;
+//             ISCC is found on PATH, in its usual folders, or from the ISCC variable), Linux .deb (dpkg-deb), macOS
+//             .dmg (hdiutil, codesign).
 //
 // The result:
 //   hivelive(.cmd)   the launcher: starts HiveLive and opens it in the browser (or just opens it if it's running)
@@ -24,13 +25,14 @@
 // Native modules (Prisma's engine, argon2, WebTorrent's uTP and WebRTC) are this platform's, so build on each
 // OS/CPU you want a package for.
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { transformSync } from "esbuild";
 import { writeIco } from "./icon.mjs";
+import { buildInstaller } from "./installers.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values: args } = parseArgs({
@@ -256,13 +258,19 @@ if (ffmpegDir) {
   const bin = join(out, "ffmpeg", "bin");
   mkdirSync(bin, { recursive: true });
   for (const tool of ["ffmpeg", "ffprobe"]) copyFileSync(join(ffmpegDir, tool + exe), join(bin, tool + exe));
+  // Linux and macOS libraries come as one file plus version-named links to it (libavcodec.so → .so.62 → .so.62.1.100):
+  // links stay links, or each library would be stored three times. (Windows DLLs have none.)
   const copyLibraries = (from, to) => {
     if (!existsSync(from)) return 0;
     let n = 0;
     for (const name of readdirSync(from)) {
-      if (!SHARED_LIBRARY.test(name) || !statSync(join(from, name)).isFile()) continue;
+      if (!SHARED_LIBRARY.test(name)) continue;
+      const source = join(from, name);
+      const s = lstatSync(source);
       mkdirSync(to, { recursive: true });
-      copyFileSync(join(from, name), join(to, name));
+      if (s.isSymbolicLink()) symlinkSync(readlinkSync(source), join(to, name));
+      else if (s.isFile()) copyFileSync(source, join(to, name));
+      else continue;
       n++;
     }
     return n;
@@ -301,7 +309,8 @@ if (win) {
       "#!/bin/sh",
       "# HiveLive: starts the server and opens it in your browser (or just opens it, if it's already running).",
       "# Stop it with Ctrl+C. Settings: settings.env in the data folder.",
-      'HIVELIVE_HOME="$(cd "$(dirname "$0")" && pwd)"',
+      // Through links too (the .deb's /usr/bin/hivelive points here).
+      'HIVELIVE_HOME="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"',
       "export HIVELIVE_HOME",
       'cd "$HIVELIVE_HOME/app" || exit 1',
       'exec "$HIVELIVE_HOME/node" src/main.js --open "$@"',
@@ -346,30 +355,4 @@ console.log(`\nDone: ${out} (${Math.round(sizeOf(out) / 1024 / 1024)} MB)`);
 console.log(`Run it with: ${join(out, win ? "hivelive.cmd" : "hivelive")}`);
 
 // 8. The installer.
-if (args.installer) {
-  if (!win) {
-    console.error("Installers for macOS and Linux aren't built by this script yet (addendum 2, phase D).");
-    process.exit(1);
-  }
-  const iscc = findIscc();
-  if (!iscc) {
-    console.error("Inno Setup 6 isn't installed (ISCC.exe not found). Install it (winget install JRSoftware.InnoSetup) or set ISCC.");
-    process.exit(1);
-  }
-  run(iscc, ["/Q", `/DSourceDir=${out}`, `/DAppVersion=${version}`, `/DOutputDir=${dirname(out)}`, join(root, "installer", "windows", "hivelive.iss")]);
-  const setup = join(dirname(out), `hivelive-${version}-windows-x64-setup.exe`);
-  console.log(`Installer: ${setup} (${Math.round(statSync(setup).size / 1024 / 1024)} MB)`);
-}
-
-function findIscc() {
-  const candidates = [
-    process.env.ISCC,
-    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs", "Inno Setup 6", "ISCC.exe"),
-    process.env["ProgramFiles(x86)"] && join(process.env["ProgramFiles(x86)"], "Inno Setup 6", "ISCC.exe"),
-    process.env.ProgramFiles && join(process.env.ProgramFiles, "Inno Setup 6", "ISCC.exe"),
-  ].filter(Boolean);
-  const found = candidates.find((c) => existsSync(c));
-  if (found) return found;
-  const where = spawnSync("where", ["ISCC.exe"], { encoding: "utf8" });
-  return where.status === 0 ? where.stdout.split(/\r?\n/)[0].trim() : null;
-}
+if (args.installer) buildInstaller({ root, out, version });

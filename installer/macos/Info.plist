@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>HiveLive</string>
+  <key>CFBundleDisplayName</key>
+  <string>HiveLive</string>
+  <key>CFBundleIdentifier</key>
+  <string>@BUNDLE_ID@</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleExecutable</key>
+  <string>HiveLive</string>
+  <key>CFBundleIconFile</key>
+  <string>hivelive</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <!-- No Dock icon: the app only starts HiveLive and opens the browser. -->
+  <key>LSUIElement</key>
+  <true/>
+</dict>
+</plist>

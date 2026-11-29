@@ -10,6 +10,7 @@ import {
   type DownloadClientInput,
   type DownloadClientSettingsView,
   type PluginInstallResult,
+  type UpdateStatusView,
   type DownloadClientTestResult,
   type DownloadClientView,
   type DownloadView,
@@ -242,6 +243,13 @@ export const api = {
     },
     settings: () => request<PreviewSettingsView>("GET", "/settings/preview"),
     saveSettings: (enabled: boolean) => request<PreviewSettingsView>("PUT", "/settings/preview", { enabled }),
+  },
+
+  /** Admin: this version and the latest release. */
+  updates: {
+    status: () => request<UpdateStatusView>("GET", "/settings/updates"),
+    check: () => request<UpdateStatusView>("POST", "/settings/updates/check"),
+    save: (enabled: boolean) => request<UpdateStatusView>("PUT", "/settings/updates", { enabled }),
   },
 
   /** URL for <track src>: the subtitle as WebVTT, shifted by offsetMs. */

@@ -49,6 +49,8 @@ import { imageRoutes } from "./routes/images.js";
 import { metadataSettingsRoutes } from "./routes/settings-metadata.js";
 import { P2pIndexService } from "./services/p2p-index-service.js";
 import { p2pCoordinatorRoutes, p2pSettingsRoutes } from "./routes/p2p-index.js";
+import { updateSettingsRoutes } from "./routes/settings-updates.js";
+import { UpdateService } from "./services/update-service.js";
 
 export interface AppDeps {
   config: Config;
@@ -88,6 +90,7 @@ export interface RouteDeps extends AppDeps {
   notifications: NotificationService;
   plugins: PluginManager;
   p2p: P2pIndexService;
+  updates: UpdateService;
 }
 
 function loggerFor(env: Config["nodeEnv"]) {
@@ -217,6 +220,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     notifications,
     plugins,
     p2p,
+    updates: new UpdateService({ prisma: deps.prisma, kv: deps.kv, version: deps.config.version, updates: deps.config.updates }),
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -233,6 +237,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(subtitleSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/subtitles` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
   await app.register(p2pSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/p2p-index` });
+  await app.register(updateSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/updates` });
   await app.register(p2pCoordinatorRoutes, { ...routeDeps, prefix: `${API_PREFIX}/p2p` });
   await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });
   await app.register(metadataSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/metadata` });

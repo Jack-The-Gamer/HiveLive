@@ -40,6 +40,8 @@ export async function createTestContext(
     HIVELIVE_MASTER_KEY: TEST_MASTER_KEY,
     MEDIA_ROOT: options.mediaRoot ?? join(tmpdir(), "hivelive-test-media"),
     CACHE_ROOT: join(tmpdir(), "hivelive-test-cache"),
+    // Tests never reach GitHub; updates.test.ts turns this on against a mock.
+    UPDATE_CHECK: "false",
     ...options.env,
   });
   const prisma = createPrismaClient(config.databaseUrl);

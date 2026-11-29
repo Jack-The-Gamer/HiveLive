@@ -79,6 +79,8 @@ const app = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
     SESSION_COOKIE_SECURE: "false",
     HIVELIVE_PUBLIC_URL: "",
     HW_ACCEL: "none",
+    // Nothing reaches the internet: no update checks.
+    UPDATE_CHECK: "false",
     TMDB_API_URL: metadata.tmdbApi,
     TMDB_IMAGE_URL: metadata.tmdbImages,
     ANILIST_API_URL: metadata.anilistApi,

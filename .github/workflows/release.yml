@@ -1,0 +1,108 @@
+name: Release
+
+# Builds HiveLive's packages and installers on each OS and CPU (addendum 2, phase D), checks each one runs, and,
+# for a version tag (v1.2.3), drafts a GitHub release with them. Nothing is published until someone publishes
+# the draft. Run it by hand (Actions → Release → Run workflow) to just build and test.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: The tag matches package.json's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "${GITHUB_REF_NAME#v}" = "$version" || { echo "Tag $GITHUB_REF_NAME, but package.json says $version"; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Installer tools
+        run: |
+          case "$RUNNER_OS" in
+            Windows) choco install innosetup -y --no-progress ;;
+            # Building FFmpeg: pkg-config everywhere, nasm for x86 assembly on Intel.
+            macOS) brew install pkg-config nasm ;;
+          esac
+
+      # Windows/Linux: the pinned BtbN download. macOS: built from the pinned sources (slow), so keep it.
+      - name: FFmpeg (cached)
+        uses: actions/cache@v4
+        with:
+          path: dist/ffmpeg
+          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('scripts/ffmpeg-builds.json', 'scripts/build-ffmpeg-macos.sh') }}
+
+      - name: FFmpeg
+        id: ffmpeg
+        run: echo "bin=$(node scripts/fetch-ffmpeg.mjs)" >> "$GITHUB_OUTPUT"
+
+      - name: Package and installer
+        run: pnpm package --ffmpeg "${{ steps.ffmpeg.outputs.bin }}" --installer
+
+      - name: Smoke test
+        run: node scripts/smoke-package.mjs
+
+      - name: Portable archive
+        run: |
+          cd dist
+          folder="$(ls -d hivelive-*-${{ matrix.name }} | head -1)"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -tzip -bso0 "$folder.zip" "$folder"; else tar -czf "$folder.tar.gz" "$folder"; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hivelive-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*-setup.exe
+            dist/*.deb
+            dist/*.dmg
+
+  release:
+    name: Draft the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        run: cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* --draft --title "HiveLive ${GITHUB_REF_NAME#v}" \
+            --notes "Installers and portable builds for Windows, macOS and Linux. See CHANGELOG.md. The installers aren't code-signed yet: Windows SmartScreen and macOS Gatekeeper will ask before they run."

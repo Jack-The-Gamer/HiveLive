@@ -36,6 +36,9 @@ describe("packaged builds", () => {
     });
     // Linux/macOS binaries have no .exe: these don't count there.
     expect(packagedDefaults(full, "linux")).not.toHaveProperty("FFMPEG_PATH");
+    // The version comes from the build's marker file.
+    writeFileSync(join(full, "hivelive-package.json"), JSON.stringify({ version: "1.4.2", os: "windows", arch: "x64" }));
+    expect(packagedDefaults(full, "win32").HIVELIVE_VERSION).toBe("1.4.2");
   });
 
   it("put the library, downloads, cache and plugins in the data folder, without overriding what's set", () => {

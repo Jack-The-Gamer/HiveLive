@@ -4,7 +4,7 @@
  * no settings at all. Anything already set in the environment (or DATA_DIR/settings.env) wins.
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +39,12 @@ export function packagedDefaults(home: string, platform: NodeJS.Platform = proce
   };
   const web = join(home, "web");
   if (existsSync(join(web, "index.html"))) defaults.WEB_ROOT = web;
+  try {
+    const marker = JSON.parse(readFileSync(join(home, PACKAGE_MARKER), "utf8")) as { version?: string };
+    if (marker.version) defaults.HIVELIVE_VERSION = marker.version;
+  } catch {
+    // No marker (HIVELIVE_HOME set by hand): the version shows as unknown.
+  }
   const ffmpeg = join(home, "ffmpeg", "bin", `ffmpeg${exe}`);
   const ffprobe = join(home, "ffmpeg", "bin", `ffprobe${exe}`);
   if (existsSync(ffmpeg) && existsSync(ffprobe)) {
@@ -95,7 +101,8 @@ export function openBrowser(url: string, platform: NodeJS.Platform = process.pla
 /** Whether a HiveLive is already answering at this address (a second launch then just opens it). */
 export async function isRunning(url: string): Promise<boolean> {
   try {
-    const res = await fetch(`${url}/api/v1/health`, { signal: AbortSignal.timeout(2_000) });
+    // Generous: a HiveLive that's just started can be busy (checking GPU encoders, catching up on jobs).
+    const res = await fetch(`${url}/api/v1/health`, { signal: AbortSignal.timeout(10_000) });
     return res.ok;
   } catch {
     return false;

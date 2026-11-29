@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=HiveLive
+GenericName=Media library
+Comment=Your library, downloads and streaming, in the browser
+Exec=/opt/hivelive/hivelive --background --open
+Icon=hivelive
+Terminal=false
+Categories=AudioVideo;Video;Network;
+Keywords=media;movies;tv;torrent;streaming;
