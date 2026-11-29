@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN, MOCK_INDEXER_KEY, MOCK_QBIT_LOGIN, MOCK_TMDB_KEY, mocks } from "../config.js";
+import { expectNoViolations } from "./axe.js";
 
 /**
- * The core loop from a fresh install (blueprint §14, Phase 6): first-run setup → connect an indexer, the
- * download client and TMDB → search → download → organized into the library → watch, and resume later.
+ * The core loop from a fresh install (blueprint §14, Phase 6; addendum 2, phase E): first-run setup (admin, library
+ * folder, an indexer, TMDB) → the download client → search → download → organized into the library → watch, and
+ * resume later.
  * Steps share one server and build on each other, so they run in order in one browser page.
  */
 test.describe.configure({ mode: "serial" });
@@ -12,7 +14,8 @@ let page: Page;
 const consoleErrors: string[] = [];
 
 test.beforeAll(async ({ browser }) => {
-  page = await browser.newPage();
+  // Its own context: axe (first-run accessibility checks) needs one.
+  page = await (await browser.newContext()).newPage();
   page.on("console", (m) => {
     if (m.type() === "error") consoleErrors.push(m.text());
   });
@@ -23,7 +26,7 @@ test.beforeAll(async ({ browser }) => {
   });
 });
 test.afterAll(async () => {
-  await page.close();
+  await page.context().close();
 });
 
 test("first run: create the admin account", async () => {
@@ -36,24 +39,58 @@ test("first run: create the admin account", async () => {
   // Required: HiveLive comes with no content sources.
   await page.getByRole("checkbox", { name: /responsible for the indexers/ }).check();
   await page.getByRole("button", { name: "Create admin account" }).click();
-
-  await expect(page.getByRole("navigation", { name: "Main" }).first()).toBeVisible();
-  await expect(page.getByText(ADMIN.username).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/welcome$/);
 });
 
-test("settings: connect an indexer, the download client and TMDB", async () => {
-  const { indexerUrl, qbittorrentUrl, downloadsDir } = mocks();
+test("first run: library folder, an indexer, TMDB, then Search", async () => {
+  const { indexerUrl } = mocks();
+
+  // Library folder: browse the server's folders and make a new one.
+  await expect(page.getByRole("heading", { name: "Where should your library go?" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Library folder" })).toHaveAttribute("aria-current", "step");
+  await page.getByRole("button", { name: "Browse…" }).click();
+  await expect(page.getByRole("list", { name: /^Folders in / })).toBeVisible();
+  await expectNoViolations(page, "First run: library folder (browsing)");
+  await page.getByLabel("New folder here").fill("Library");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByLabel("Library folder")).toHaveValue(/[\\/]Library$/);
+  // All on one drive here: downloads stay where they are and finished files are linked.
+  await expect(page.getByText(/on the same drive, so finished files are linked/)).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // An indexer: the form is open while there are none.
+  await expect(page.getByRole("heading", { name: "Add your indexers" })).toBeVisible();
+  await expectNoViolations(page, "First run: indexers");
+  await page.getByLabel("Type").selectOption({ label: "Torznab (generic)" });
+  await page.getByLabel("Name").fill("Mock indexer");
+  await page.getByLabel("URL").fill(indexerUrl);
+  await page.getByLabel("API key").fill(MOCK_INDEXER_KEY);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("list", { name: "Indexers added" }).getByText("Mock indexer")).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // TMDB, then Search.
+  await expect(page.getByRole("heading", { name: /Movie and TV details/ })).toBeVisible();
+  await expectNoViolations(page, "First run: TMDB");
+  await page.getByLabel("TMDB API key or read access token").fill(MOCK_TMDB_KEY);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(/Key saved/)).toBeVisible();
+  await page.getByRole("button", { name: "Finish and go to Search" }).click();
+  await expect(page).toHaveURL(/\/search$/);
+  await expect(page.getByText(ADMIN.username).first()).toBeVisible();
+
+  // Done: the app doesn't send the admin back.
+  await page.goto("/welcome");
+  await expect(page).toHaveURL(/\/search$/);
+});
+
+test("settings: the choices from first run, and the download client", async () => {
+  const { qbittorrentUrl, downloadsDir } = mocks();
   await page.goto("/settings");
 
-  const indexers = page.getByRole("region", { name: "Indexers" });
-  await expect(indexers.getByText(/No indexers yet/)).toBeVisible();
-  await indexers.getByRole("button", { name: "Add" }).click();
-  await indexers.getByLabel("Type").selectOption({ label: "Torznab (generic)" });
-  await indexers.getByLabel("Name").fill("Mock indexer");
-  await indexers.getByLabel("URL").fill(indexerUrl);
-  await indexers.getByLabel("API key").fill(MOCK_INDEXER_KEY);
-  await indexers.getByRole("button", { name: "Save" }).click();
-  await expect(indexers.getByRole("listitem").filter({ hasText: "Mock indexer" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Library folder" }).getByLabel("Library folder")).toHaveValue(/[\\/]Library$/);
+  await expect(page.getByRole("region", { name: "Indexers" }).getByRole("listitem").filter({ hasText: "Mock indexer" })).toBeVisible();
+  await expect(page.getByRole("region", { name: /Metadata/ }).getByText(/TMDB key saved/)).toBeVisible();
 
   const client = page.getByRole("region", { name: "Download client" });
   // The built-in client is the default; these tests use the mock qBittorrent.
@@ -65,11 +102,6 @@ test("settings: connect an indexer, the download client and TMDB", async () => {
   await client.getByLabel("Save to (optional)").fill(downloadsDir);
   await client.getByRole("button", { name: "Save" }).click();
   await expect(client.getByText(/Connected to qBittorrent .* Saved\./)).toBeVisible();
-
-  const metadata = page.getByRole("region", { name: /Metadata/ });
-  await metadata.getByLabel("TMDB API key or read access token").fill(MOCK_TMDB_KEY);
-  await metadata.getByRole("button", { name: "Save" }).click();
-  await expect(metadata.getByText(/Key saved/)).toBeVisible();
 });
 
 test("search and download", async () => {

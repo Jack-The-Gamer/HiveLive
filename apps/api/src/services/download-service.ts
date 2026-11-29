@@ -102,6 +102,24 @@ export class DownloadService {
     return (config?.type === "builtin" && config.savePath) || this.deps.downloadsRoot;
   }
 
+  /** The built-in client's download folder, or null when qBittorrent or Transmission downloads. */
+  async builtinDownloadsPath(): Promise<string | null> {
+    const config = await this.getConfig();
+    return config && config.type !== "builtin" ? null : this.builtinSavePath(config);
+  }
+
+  /** Points the built-in client at another folder, keeping its speed limits (first run's library step). */
+  async setBuiltinDownloadsPath(path: string): Promise<void> {
+    const config = await this.getConfig();
+    if (config && config.type !== "builtin") {
+      throw new HttpError(409, "EXTERNAL_DOWNLOAD_CLIENT", "Another download client is in use; set its folder in that client.");
+    }
+    await this.saveBuiltin(
+      { type: "builtin", savePath: path, downloadLimitKib: config?.downloadLimitKib ?? null, uploadLimitKib: config?.uploadLimitKib ?? null } as ClientInput,
+      config,
+    );
+  }
+
   /** password: undefined keeps the stored one, "" clears it. */
   private sealedPassword(input: ClientInput, existing: DownloadClientConfig | null): string | null {
     if (input.password === undefined) return existing?.passwordEnc ?? null;

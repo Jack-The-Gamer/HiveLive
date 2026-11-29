@@ -13,11 +13,29 @@ export function findWorkspaceRoot(startDir: string = process.cwd()): string | nu
 }
 
 /**
- * The organized library folder (blueprint §19.2). MEDIA_ROOT may be relative, in which case it's
- * resolved against the repo root so the API and worker agree regardless of their working directory.
+ * The organized library folder (blueprint §19.2) before any choice saved in Settings: MEDIA_ROOT, or the data
+ * folder's media/ (HIVELIVE_DEFAULT_MEDIA_ROOT, set by apps/server). Relative paths are resolved against the repo
+ * root so the API and worker agree regardless of their working directory.
  */
 export function resolveMediaRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return resolveDataPath(env.MEDIA_ROOT || "./data/media");
+  return resolveDataPath(env.MEDIA_ROOT || env.HIVELIVE_DEFAULT_MEDIA_ROOT || "./data/media");
+}
+
+/**
+ * The library folders (addendum 2, phase E): where new files are organized, and every folder earlier ones were
+ * organized into, so changing the folder never strands files already in the library. LibraryFolder
+ * (@hivelive/runtime) keeps it in the database; fixedLibraryRoots is for tests and tools.
+ */
+export interface LibraryRoots {
+  /** Where new files go. */
+  current(): string;
+  /** The library folder (current or earlier) a path is inside, or null when it's in none. */
+  rootOf(path: string): string | null;
+}
+
+export function fixedLibraryRoots(path: string): LibraryRoots {
+  const root = resolve(path);
+  return { current: () => root, rootOf: (p) => (isInside(p, root) ? root : null) };
 }
 
 /** Absolute paths stay as they are; relative ones are taken from the repo root (or cwd outside it). */

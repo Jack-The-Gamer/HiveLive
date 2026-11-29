@@ -10,7 +10,7 @@ import {
   type SubtitleSource,
   type SubtitleTrackView,
 } from "@hivelive/shared";
-import { isInside, movieHash, type SecretBox } from "@hivelive/shared/node";
+import { movieHash, type LibraryRoots, type SecretBox } from "@hivelive/shared/node";
 import { OpenSubtitlesClient, rankSubtitles } from "./opensubtitles.js";
 import { MetadataError } from "./types.js";
 
@@ -44,11 +44,12 @@ export function trackView(t: SubtitleTrack): SubtitleTrackView {
 export function createSubtitleService(deps: {
   prisma: PrismaClient;
   secrets: SecretBox;
-  mediaRoot: string;
+  /** The library folders: subtitles are only written inside them. */
+  library: LibraryRoots;
   apiUrl?: string;
   minIntervalMs?: number;
 }) {
-  const { prisma, secrets, mediaRoot } = deps;
+  const { prisma, secrets, library } = deps;
   let cached: { key: string; client: OpenSubtitlesClient } | null = null;
 
   async function settingsRow() {
@@ -151,7 +152,7 @@ export function createSubtitleService(deps: {
     const language = hint?.language ?? "und";
     const base = file.path.slice(0, -extname(file.path).length);
     const dest = `${base}.${language}.os${osFileId}.srt`;
-    if (!isInside(dest, mediaRoot)) throw new MetadataError("Refusing to write outside the library folder");
+    if (!library.rootOf(dest)) throw new MetadataError("Refusing to write outside the library folder");
     await mkdir(dirname(dest), { recursive: true });
     await writeFile(dest, text, "utf8");
 

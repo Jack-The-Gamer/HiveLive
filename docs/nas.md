@@ -67,7 +67,8 @@ hivelive/          ← HIVELIVE_DATA
 
 **Keep `media/` and `downloads/` in that one folder.** HiveLive hardlinks finished downloads into the library, so
 a file isn't stored twice. Hardlinks only work within one mount (and on Unraid, within one share), and otherwise
-every file is copied.
+every file is copied. In Docker the library folder is fixed at `/data/media` (`MEDIA_ROOT`), so first run just shows
+it: choose where it lives on the NAS with the folder you mount, not in the browser.
 
 Set these in `docker/.env` (copy `docker/.env.example` to create it):
 

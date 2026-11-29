@@ -11,6 +11,7 @@ import { PreviewPage } from "./pages/PreviewPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
+import { WelcomePage } from "./pages/WelcomePage";
 
 export const router = createBrowserRouter([
   {
@@ -23,6 +24,8 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
+      // First run, after the admin account (outside the app's layout: nothing else to do yet).
+      { path: "/welcome", element: <WelcomePage /> },
       {
         element: <AppLayout />,
         children: [

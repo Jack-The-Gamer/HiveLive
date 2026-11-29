@@ -43,7 +43,7 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - done: installing and removing plugins from the browser (phase C)
   - started (phase D): a [portable build](#portable-build) with its own Node and FFmpeg, [installers](#installers) for Windows, Linux (.deb) and macOS (.dmg), and a [release workflow](#releases) that builds them all
   - done: [update checks](#updates) for admins (phase D is complete)
-  - next: the first-run flow (phase E)
+  - done: a [first-run flow](#first-run): library folder, indexers and TMDB right after the admin account (phase E)
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): HiveLive and Postgres containers. Recommended when several people use it at once, or for big libraries.
@@ -84,7 +84,7 @@ The commands are the same in PowerShell, cmd, bash and zsh.
    docker compose -f docker/docker-compose.yml up -d --build
    ```
 
-4. **Open** http://localhost:8080 (or your `HIVELIVE_PORT`) and create the admin account.
+4. **Open** http://localhost:8080 (or your `HIVELIVE_PORT`), create the admin account, and follow [first run](#first-run).
 
 **What runs:**
 - **`hivelive`:** the web app, the API and the background work (downloads, organizing, metadata and subtitles). It applies database migrations on start.
@@ -278,11 +278,12 @@ Admins see a notice when a newer HiveLive is published, linking to its release (
 
 `pnpm test:e2e` drives a real browser through HiveLive the way a new user would:
 1. Create the admin account.
-2. Connect an indexer, the download client and TMDB in Settings.
-3. Search, then download a result.
-4. Watch it reach the library.
-5. Play it, then resume.
-6. Sign out and back in.
+2. First run: make a library folder with the folder browser, add an indexer and the TMDB key (with axe checks on each step).
+3. Point HiveLive at the mock qBittorrent in Settings.
+4. Search, then download a result.
+5. Watch it reach the library.
+6. Play it, then resume.
+7. Sign out and back in.
 
 It fails on any browser console error or failed request too. Then, on what that leaves behind, it runs the accessibility checks (axe on every main page at desktop and phone widths) and the keyboard tests (skip link, focus after moving between pages, player shortcuts, dialogs).
 
@@ -450,6 +451,18 @@ Plugins add indexers and notification channels HiveLive doesn't have built in (b
   - Titles you already have are left out, and each title appears in one row only. A row needs at least three titles to show.
   - **Trending rows** move titles that share your top genres up by a few places; everyone else sees the plain order.
   - Recommendation and genre lists are cached for a day; the rows are worked out per user each time.
+
+### First run
+
+Right after the admin account (and the acknowledgment that HiveLive comes with no content sources), the admin gets three short steps, then lands on Search ([addendum 2, phase E](docs/blueprint-addendum-2-one-app.md#phase-e--first-run)). Each can be skipped, and all of it is in Settings later.
+
+1. **Library folder:** where finished downloads are organized. Type a path or **Browse…** the server's drives and folders (and make a new one). If the folder is on another drive than the downloads, the built-in client's download folder moves to `HiveLive Downloads` next to it, so finished files are hardlinked instead of copied (the path is editable).
+2. **Indexers:** a Torznab address, Prowlarr or Jackett, or an indexer plugin installed in Settings → Plugins.
+3. **Movie and TV details:** the TMDB key, with what's missing without it. Anime needs no key.
+
+- **Library folder later:** Settings → Library folder. Changing it doesn't move anything: new files go to the new folder, and files already in the library keep playing from where they are.
+- **`MEDIA_ROOT`:** when it's set (the Docker images set it to `/data/media`), the library folder is fixed and first run just shows it. Mount your media folder there instead. Leave it unset to choose the folder in the browser.
+- **Installs set up before first run existed** don't see it.
 
 ### The built-in download client
 

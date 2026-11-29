@@ -8,7 +8,7 @@ import {
   tmdbFromSettings,
 } from "@hivelive/metadata-adapters";
 import { PluginManager, prismaPluginStore } from "@hivelive/plugins";
-import type { JobBackend, JobProcessor, KeyValueStore } from "@hivelive/runtime";
+import { LibraryFolder, type JobBackend, type JobProcessor, type KeyValueStore } from "@hivelive/runtime";
 import type { BuiltinClient } from "@hivelive/torrent-clients";
 import { QUEUES, type CheckEpisodesJobData, type EnrichJobData, type P2pIndexJobData, type ProbeJobData, type QueueName } from "@hivelive/shared";
 import { resolveDataPath, resolveMediaRoot, SecretBox } from "@hivelive/shared/node";
@@ -29,15 +29,20 @@ export interface WorkerDeps {
   env?: NodeJS.ProcessEnv;
   /** The built-in download client, when the API and worker share this process (its engine is closed by the caller). */
   builtin?: BuiltinClient | null;
+  /** The library folder, when the API and worker share this process (the caller closes it). */
+  libraryFolder?: LibraryFolder;
 }
 
 /**
  * Starts the worker's job handlers, the episode-check schedule and download syncing. Run on its own (index.ts) or
  * inside lite mode's single process. close() stops syncing and the plugins; the caller closes jobs, kv and prisma.
  */
-export async function startWorker({ prisma, kv, jobs, masterKey, env = process.env, builtin = null }: WorkerDeps) {
+export async function startWorker({ prisma, kv, jobs, masterKey, env = process.env, builtin = null, libraryFolder }: WorkerDeps) {
   const secrets = new SecretBox(masterKey);
-  const mediaRoot = resolveMediaRoot(env);
+  const ownsLibraryFolder = !libraryFolder;
+  const library =
+    libraryFolder ??
+    (await LibraryFolder.load({ prisma, kv, defaultPath: resolveMediaRoot(env), lockedBy: env.MEDIA_ROOT ? "MEDIA_ROOT" : null }));
   const urls = providerUrls(env);
   const getTmdb = tmdbFromSettings(prisma, secrets);
   const anilist = new AniListClient(urls.anilistApi, urls.anilistMinIntervalMs);
@@ -59,7 +64,7 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
   });
   /** How often followed shows are checked for new episodes. */
   const checkHours = Math.max(1, Number(env.NEW_EPISODE_CHECK_HOURS) || 6);
-  const subtitles = createSubtitleService({ prisma, secrets, mediaRoot, apiUrl: urls.openSubtitlesApi });
+  const subtitles = createSubtitleService({ prisma, secrets, library, apiUrl: urls.openSubtitlesApi });
   const enrichQueue = jobs.queue<EnrichJobData>(QUEUES.enrichMetadata);
   const probeQueue = jobs.queue<ProbeJobData>(QUEUES.probeMedia);
   const organizeQueue = jobs.queue<OrganizeJobData>(QUEUES.organizeLibrary);
@@ -68,7 +73,7 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
   const organizer = createOrganizer({
     prisma,
     events: kv,
-    mediaRoot,
+    library,
     onFilesPlaced: async (ids) => {
       await probeQueue.addBulk(ids.map((mediaFileId) => ({ name: "probe", data: { mediaFileId } })));
       await notifier.episodesAdded(ids).catch((err: Error) => console.warn(`New-episode notifications failed: ${err.message}`));
@@ -127,7 +132,7 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
   downloadSync.start();
 
   console.log(
-    `HiveLive worker: queues ${Object.keys(processors).join(", ")}; library at ${mediaRoot}; syncing downloads every 2s; new episodes every ${checkHours}h; P2P index every 15m`,
+    `HiveLive worker: queues ${Object.keys(processors).join(", ")}; library at ${library.current()}; syncing downloads every 2s; new episodes every ${checkHours}h; P2P index every 15m`,
   );
 
   return {
@@ -135,6 +140,7 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
       downloadSync.stop();
       await jobs.close();
       await plugins.close();
+      if (ownsLibraryFolder) await library.close();
     },
   };
 }

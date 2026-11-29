@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename, extname } from "node:path";
 import type { QueuedJob } from "@hivelive/runtime";
-import type { EventPublisher } from "@hivelive/shared/node";
+import type { EventPublisher, LibraryRoots } from "@hivelive/shared/node";
 import {
   downloadViewInclude,
   toDownloadView,
@@ -23,7 +23,8 @@ export interface OrganizeJobData {
 export interface OrganizerDeps {
   prisma: PrismaClient;
   events: EventPublisher;
-  mediaRoot: string;
+  /** Where files are organized (read for each job: the folder can change in Settings). */
+  library: LibraryRoots;
   log?: Pick<Console, "info" | "warn" | "error">;
   /** Called after an item gains files (metadata lookup hooks in here). */
   onOrganized?: (libraryItemId: string) => Promise<void>;
@@ -43,7 +44,7 @@ interface Placed {
  * and records it in the library. Items only appear once their files are in place (§15).
  */
 export function createOrganizer(deps: OrganizerDeps) {
-  const { prisma, events, mediaRoot, log = console } = deps;
+  const { prisma, events, library, log = console } = deps;
 
   async function setJob(id: string, data: Prisma.DownloadJobUpdateInput) {
     const saved = await prisma.downloadJob.update({ where: { id }, data, include: downloadViewInclude });
@@ -77,7 +78,7 @@ export function createOrganizer(deps: OrganizerDeps) {
     // Multi-file movie torrents are almost always "movie + extras": keep the main (largest) file.
     const main = [...videos].sort((a, b) => b.sizeBytes - a.sizeBytes)[0]!;
     const item = await findOrCreateItem("MOVIE", title, year);
-    const dest = moviePath(mediaRoot, { title: item.title, year: item.year, quality, sourceFile: main.path });
+    const dest = moviePath(library.current(), { title: item.title, year: item.year, quality, sourceFile: main.path });
     const how = await placeFile(main.path, dest);
     const data = { libraryItemId: item.id, ...fileRecord(main, dest, quality) };
     const media = await prisma.mediaFile.upsert({ where: { path: dest }, create: { path: dest, ...data }, update: data });
@@ -117,7 +118,7 @@ export function createOrganizer(deps: OrganizerDeps) {
         include: { file: true },
       });
 
-      const dest = episodePath(mediaRoot, { type, show: item.title, season: seasonNumber, episodes, sourceFile: file.path });
+      const dest = episodePath(library.current(), { type, show: item.title, season: seasonNumber, episodes, sourceFile: file.path });
       if (episode.file && episode.file.path !== dest) {
         skipped.push(`${basename(file.path)} (episode already in library)`);
         continue;

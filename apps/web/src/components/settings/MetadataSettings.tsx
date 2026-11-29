@@ -1,9 +1,10 @@
 import { CheckCircle2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Button, FormAlert, TextField } from "../ui";
 import { useMetadataSettings, useRemoveTmdbKey, useSaveTmdbKey } from "../../hooks/useLibrary";
 
-export function MetadataSettings() {
+/** The TMDB key form (Settings → Metadata and first run). `actions` go to the left of the save button. */
+export function TmdbKeyForm({ actions, onSaved }: { actions?: ReactNode; onSaved?: () => void }) {
   const { data } = useMetadataSettings();
   const save = useSaveTmdbKey();
   const remove = useRemoveTmdbKey();
@@ -20,22 +21,12 @@ export function MetadataSettings() {
       onSuccess: ({ queued }) => {
         form.reset();
         setMessage(queued ? `Key saved. Looking up ${queued} title${queued === 1 ? "" : "s"} in the background.` : "Key saved.");
+        onSaved?.();
       },
     });
   }
 
   return (
-    <section aria-labelledby="metadata-heading" className="space-y-4">
-      <div>
-        <h2 id="metadata-heading" className="text-lg font-semibold">
-          Metadata
-        </h2>
-        <p className="text-sm text-zinc-400">
-          Posters, descriptions, ratings, cast and episode names. Anime comes from AniList and needs no setup. Movies and TV
-          come from TMDB, which needs a free API key: sign up at themoviedb.org, then Settings → API.
-        </p>
-      </div>
-
       <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
         <p className="flex items-center gap-2 text-sm">
           {configured ? (
@@ -62,7 +53,8 @@ export function MetadataSettings() {
         )}
         {save.error && <FormAlert>{save.error.message}</FormAlert>}
         <div className="flex justify-between gap-2">
-          <div>
+          <div className="flex gap-2">
+            {actions}
             {configured && (
               <Button
                 type="button"
@@ -83,6 +75,23 @@ export function MetadataSettings() {
           </Button>
         </div>
       </form>
+  );
+}
+
+export function MetadataSettings() {
+  return (
+    <section aria-labelledby="metadata-heading" className="space-y-4">
+      <div>
+        <h2 id="metadata-heading" className="text-lg font-semibold">
+          Metadata
+        </h2>
+        <p className="text-sm text-zinc-400">
+          Posters, descriptions, ratings, cast and episode names. Anime comes from AniList and needs no setup. Movies and TV
+          come from TMDB, which needs a free API key: sign up at themoviedb.org, then Settings → API.
+        </p>
+      </div>
+
+      <TmdbKeyForm />
     </section>
   );
 }

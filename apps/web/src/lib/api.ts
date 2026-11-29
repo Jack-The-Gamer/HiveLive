@@ -2,6 +2,11 @@ import {
   API_PREFIX,
   capsToQuery,
   type BrowserCaps,
+  type CreateFolderInput,
+  type FolderCheck,
+  type FolderListing,
+  type LibraryFolderInput,
+  type LibraryFolderView,
   type TorrentNetworkInput,
   type TorrentNetworkView,
   type TorrentPauseNotice,
@@ -271,6 +276,17 @@ export const api = {
     settings: () => request<SubtitleSettingsView>("GET", "/settings/subtitles"),
     saveSettings: (input: SubtitleSettingsInput) => request<SubtitleSettingsView>("PUT", "/settings/subtitles", input),
     removeSettings: () => request<void>("DELETE", "/settings/subtitles"),
+  },
+
+  /** The library folder and the folder browser that picks it, and finishing first run (admin). */
+  libraryFolder: {
+    get: () => request<LibraryFolderView>("GET", "/settings/library"),
+    save: (input: LibraryFolderInput) => request<LibraryFolderView>("PUT", "/settings/library", input),
+    check: (mediaRoot: string) => request<FolderCheck>("POST", "/settings/library/check", { mediaRoot }),
+    folders: (path: string | null) =>
+      request<FolderListing>("GET", `/settings/library/folders${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+    createFolder: (input: CreateFolderInput) => request<{ path: string }>("POST", "/settings/library/folders", input),
+    finishFirstRun: () => request<void>("POST", "/settings/library/first-run/finish"),
   },
 
   downloadClient: {

@@ -2,6 +2,7 @@ export * from "./auth.js";
 export * from "./api.js";
 export * from "./discover.js";
 export * from "./downloads.js";
+export * from "./first-run.js";
 export * from "./http-range.js";
 export * from "./indexers.js";
 export * from "./library.js";

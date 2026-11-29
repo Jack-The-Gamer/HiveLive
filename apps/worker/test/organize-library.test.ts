@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { createPrismaClient, type DownloadJob } from "@hivelive/db";
-import { loadWorkspaceEnv } from "@hivelive/shared/node";
+import { fixedLibraryRoots, loadWorkspaceEnv } from "@hivelive/shared/node";
 import { createOrganizer } from "../src/processors/organize-library.js";
 import { sanitizeSegment } from "../src/library/naming.js";
 
@@ -15,7 +15,7 @@ const { kv } = createTestRuntime(prisma);
 const tmp = mkdtempSync(join(tmpdir(), "hivelive-organize-"));
 const downloads = join(tmp, "downloads");
 const media = join(tmp, "media");
-const organizer = createOrganizer({ prisma, events: kv, mediaRoot: media, log: { info() {}, warn() {}, error() {} } });
+const organizer = createOrganizer({ prisma, events: kv, library: fixedLibraryRoots(media), log: { info() {}, warn() {}, error() {} } });
 
 let userId: string;
 

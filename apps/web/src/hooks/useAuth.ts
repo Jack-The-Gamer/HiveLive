@@ -26,7 +26,11 @@ export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: api.login,
-    onSuccess: ({ user }) => qc.setQueryData(authKeys.me, user),
+    onSuccess: ({ user }) => {
+      qc.setQueryData(authKeys.me, user);
+      // Whether this admin still has first-run setup to do.
+      void qc.invalidateQueries({ queryKey: authKeys.status });
+    },
   });
 }
 
@@ -36,7 +40,8 @@ export function useSetup() {
     mutationFn: api.setup,
     onSuccess: ({ user }) => {
       qc.setQueryData(authKeys.me, user);
-      qc.setQueryData(authKeys.status, { setupRequired: false, user });
+      // A new install: first-run setup is next (addendum 2, phase E).
+      qc.setQueryData(authKeys.status, { setupRequired: false, user, firstRun: true });
     },
   });
 }

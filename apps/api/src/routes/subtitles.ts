@@ -18,12 +18,12 @@ import { limit } from "../lib/rate-limits.js";
 type FileParams = { Params: { id: string } };
 
 /** Subtitle files live next to videos, or (extracted embedded ones) in the cache. Nothing else is served. */
-const servable = (path: string, config: RouteDeps["config"]) =>
-  isInside(path, config.mediaRoot) || isInside(path, join(config.cacheRoot, "subtitles"));
+const servable = (path: string, { config, libraryFolder }: Pick<RouteDeps, "config" | "libraryFolder">) =>
+  libraryFolder.rootOf(path) !== null || isInside(path, join(config.cacheRoot, "subtitles"));
 type TrackParams = { Params: { id: string; trackId: string } };
 
 /** /library/files/:id/subtitles…: list, search OpenSubtitles, download, remove. */
-export const subtitleRoutes: FastifyPluginAsync<RouteDeps> = async (app, { subtitles, prisma, config, guards }) => {
+export const subtitleRoutes: FastifyPluginAsync<RouteDeps> = async (app, { subtitles, prisma, config, libraryFolder, guards }) => {
   app.get<FileParams>("/:id/subtitles", { preHandler: guards.requireAuth }, (req) => subtitles.tracks(req.params.id));
 
   // Searching and downloading are open to every signed-in user: it's what you do mid-movie.
@@ -41,7 +41,7 @@ export const subtitleRoutes: FastifyPluginAsync<RouteDeps> = async (app, { subti
   app.delete<TrackParams>("/:id/subtitles/:trackId", { preHandler: guards.requireAdmin }, async (req, reply) => {
     const track = await prisma.subtitleTrack.findFirst({ where: { id: req.params.trackId, mediaFileId: req.params.id } });
     if (!track) throw new HttpError(404, "NOT_FOUND", "That subtitle track doesn't exist");
-    if (servable(track.path, config)) {
+    if (servable(track.path, { config, libraryFolder })) {
       await unlink(track.path).catch((err: NodeJS.ErrnoException) => {
         if (err.code !== "ENOENT") throw err;
       });
@@ -52,12 +52,12 @@ export const subtitleRoutes: FastifyPluginAsync<RouteDeps> = async (app, { subti
 };
 
 /** GET /stream/:id/subtitles/:trackId?offset=ms: the track as WebVTT for <track>, optionally re-timed. */
-export const subtitleStreamRoutes: FastifyPluginAsync<RouteDeps> = async (app, { prisma, config, guards }) => {
+export const subtitleStreamRoutes: FastifyPluginAsync<RouteDeps> = async (app, { prisma, config, libraryFolder, guards }) => {
   app.get<TrackParams>("/:id/subtitles/:trackId", { preHandler: guards.requireAuth }, async (req, reply) => {
     const { offset } = vttQuerySchema.parse(req.query);
     const track = await prisma.subtitleTrack.findFirst({ where: { id: req.params.trackId, mediaFileId: req.params.id } });
     if (!track) throw new HttpError(404, "NOT_FOUND", "That subtitle track doesn't exist");
-    if (!servable(track.path, config)) throw new HttpError(403, "OUTSIDE_LIBRARY", "That subtitle is outside the library folder");
+    if (!servable(track.path, { config, libraryFolder })) throw new HttpError(403, "OUTSIDE_LIBRARY", "That subtitle is outside the library folder");
     const bytes = await readFile(track.path).catch(() => null);
     if (!bytes) throw new HttpError(410, "FILE_MISSING", "The subtitle file is no longer on disk");
     return reply

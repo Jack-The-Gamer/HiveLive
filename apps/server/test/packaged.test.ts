@@ -45,7 +45,9 @@ describe("packaged builds", () => {
     const env: NodeJS.ProcessEnv = { MEDIA_ROOT: "D:\\Media", CACHE_ROOT: "" };
     applyDefaults(env, dataFolderDefaults(join(root, "data")));
     expect(env).toEqual({
+      // Still set by hand (it fixes the library folder); the default goes under its own name.
       MEDIA_ROOT: "D:\\Media",
+      HIVELIVE_DEFAULT_MEDIA_ROOT: join(root, "data", "media"),
       DOWNLOADS_ROOT: join(root, "data", "downloads"),
       CACHE_ROOT: join(root, "data", "cache"),
       PLUGINS_DIR: join(root, "data", "plugins"),

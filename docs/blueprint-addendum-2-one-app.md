@@ -1,7 +1,7 @@
 # HiveLive — Networked Media Manager
 ## Project Blueprint Addendum 2: One App (installer → add indexers → go)
 
-Status: **accepted; Phases A to D done (2026-11-28); the release workflow hasn't run in CI yet. Next: Phase E (first run).** Decisions 1 and 2 are settled; 3–6 are open. Where this conflicts with
+Status: **accepted; Phases A to E done (2026-11-28).** Decisions 1 and 2 are settled; 3–6 are open. Where this conflicts with
 `blueprint.md`, the decisions in [Decisions](#decisions) settle it.
 
 ## Goal
@@ -200,6 +200,27 @@ Progress:
 
 One flow, in order: create admin → responsibility acknowledgment (§18) → media folder → add an indexer → optional
 TMDB key (with what you lose without it) → done, landing on Search. Everything else keeps its defaults.
+
+As built (2026-11-28):
+- **Admin + acknowledgment** stay one screen (`/setup`). Creating the admin sets `AppSetting` `firstRun`
+  `{ pending: true }`; `GET /auth/status` says `firstRun` for admins, and the app sends them to `/welcome` until
+  they finish or skip (`POST /settings/library/first-run/finish`). Installs set up earlier have no row, so never
+  see it. Members never do.
+- **Library folder** is now a setting: `LibraryFolder` (`@hivelive/runtime`, `AppSetting` `libraryFolder`), shared
+  by the API and worker (`main.ts` makes one; events tell other processes). Precedence: `MEDIA_ROOT` (fixes it:
+  Docker) > the chosen folder > the data folder's `media/` (`HIVELIVE_DEFAULT_MEDIA_ROOT`, set by `apps/server`).
+  Earlier folders are remembered, so serving, subtitles and deletes accept files in any of them
+  (`LibraryRoots.rootOf`); new files go to the current one.
+- **Folder browser** (decided 2026-11-28, instead of a typed path only): admin-only `GET/POST
+  /settings/library/folders` (drives or `/`, home, `/Volumes`/`/mnt`/`/media`, the data folder; hidden and system
+  folders left out; 500 per folder). `POST /settings/library/check` says whether a folder is usable and whether
+  downloads are on the same device (`stat().dev`).
+- **Downloads follow the library** (decided 2026-11-28): on another drive, the built-in client's folder becomes
+  `HiveLive Downloads` beside the library (editable), so organizing hardlinks instead of copying. With
+  qBittorrent or Transmission, the step only says to keep them on one drive.
+- **Indexers** reuse the Settings form (Torznab, Prowlarr, Jackett, installed plugins); **TMDB** reuses its form.
+- Settings → Library folder offers the same choice later. Tests: `apps/api/test/library-folder.test.ts`; the e2e
+  happy path goes through first run, with axe on each step.
 
 ## Decisions
 

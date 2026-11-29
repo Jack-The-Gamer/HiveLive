@@ -1,7 +1,7 @@
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyInstance } from "fastify";
-import type { JobBackend, KeyValueStore } from "@hivelive/runtime";
+import { LibraryFolder, type JobBackend, type KeyValueStore } from "@hivelive/runtime";
 import type { PrismaClient } from "@hivelive/db";
 import { API_PREFIX, QUEUES, type CheckEpisodesJobData, type EnrichJobData, type ProbeJobData } from "@hivelive/shared";
 import { SecretBox } from "@hivelive/shared/node";
@@ -49,7 +49,9 @@ import { imageRoutes } from "./routes/images.js";
 import { metadataSettingsRoutes } from "./routes/settings-metadata.js";
 import { P2pIndexService } from "./services/p2p-index-service.js";
 import { p2pCoordinatorRoutes, p2pSettingsRoutes } from "./routes/p2p-index.js";
+import { librarySettingsRoutes } from "./routes/settings-library.js";
 import { updateSettingsRoutes } from "./routes/settings-updates.js";
+import { LibraryFolderService } from "./services/library-folder-service.js";
 import { NetworkService } from "./services/network-service.js";
 import { UpdateService } from "./services/update-service.js";
 
@@ -66,6 +68,11 @@ export interface AppDeps {
    * client is unavailable. buildApp gives the engine the saved network connection (NetworkService.init).
    */
   torrents?: { engine: EngineProcess; builtin: BuiltinClient };
+  /**
+   * The library folder, shared with the worker when both run in this process (the caller closes it). Without it,
+   * the API loads its own.
+   */
+  libraryFolder?: LibraryFolder;
   /** Test hook: swap indexer adapters or timeouts. */
   indexerOptions?: Pick<IndexerServiceDeps, "adapters" | "timeoutMs">;
   /** Test hook: told about every route as it's registered (the route-guard test checks each one). */
@@ -88,6 +95,8 @@ export interface RouteDeps extends AppDeps {
   transcodes: TranscodeManager;
   previews: PreviewService;
   network: NetworkService;
+  libraryFolder: LibraryFolder;
+  libraryFolders: LibraryFolderService;
   tracking: TrackingService;
   notifications: NotificationService;
   plugins: PluginManager;
@@ -152,10 +161,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     builtin: deps.torrents?.builtin ?? null,
     downloadsRoot: deps.config.downloadsRoot,
   });
+  const libraryFolder =
+    deps.libraryFolder ??
+    (await LibraryFolder.load({
+      prisma: deps.prisma,
+      kv: deps.kv,
+      defaultPath: deps.config.mediaRoot,
+      lockedBy: deps.config.mediaRootLocked ? "MEDIA_ROOT" : null,
+    }));
+  if (!deps.libraryFolder) app.addHook("onClose", () => libraryFolder.close());
   const subtitles = createSubtitleService({
     prisma: deps.prisma,
     secrets,
-    mediaRoot: deps.config.mediaRoot,
+    library: libraryFolder,
     apiUrl: deps.config.providers.openSubtitlesApi,
   });
   const probeQueue = deps.jobs.queue<ProbeJobData>(QUEUES.probeMedia);
@@ -198,7 +216,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     publicUrl: deps.config.publicUrl,
     plugins,
   });
-  const library = new LibraryService({ prisma: deps.prisma, mediaRoot: deps.config.mediaRoot, subtitles, playback, tracking });
+  const library = new LibraryService({ prisma: deps.prisma, library: libraryFolder, subtitles, playback, tracking });
   const enrichQueue = deps.jobs.queue<EnrichJobData>(QUEUES.enrichMetadata);
   const metadata = new MetadataService({
     prisma: deps.prisma,
@@ -223,6 +241,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     transcodes,
     previews,
     network,
+    libraryFolder,
+    libraryFolders: new LibraryFolderService({ folder: libraryFolder, downloads, dataDir: deps.config.dataDir }),
     tracking,
     notifications,
     plugins,
@@ -245,6 +265,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
   await app.register(p2pSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/p2p-index` });
   await app.register(updateSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/updates` });
+  await app.register(librarySettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/library` });
   await app.register(p2pCoordinatorRoutes, { ...routeDeps, prefix: `${API_PREFIX}/p2p` });
   await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });
   await app.register(metadataSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/metadata` });

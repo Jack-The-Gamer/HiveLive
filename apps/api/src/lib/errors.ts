@@ -2,12 +2,13 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import { ZodError } from "zod";
 import { issuesToFields, type ApiErrorBody } from "@hivelive/shared";
 
-/** Throw from a route to send a specific status + error code. */
+/** Throw from a route to send a specific status + error code (and, optionally, messages for form fields). */
 export class HttpError extends Error {
   constructor(
     readonly statusCode: number,
     readonly code: string,
     message: string,
+    readonly fields?: Record<string, string>,
   ) {
     super(message);
   }
@@ -33,7 +34,7 @@ export function registerErrorHandling(app: FastifyInstance, fallback?: NotFoundF
       return reply.code(500).send(body("INTERNAL", "Something went wrong"));
     }
     const code = "code" in err && typeof err.code === "string" ? err.code : "BAD_REQUEST";
-    return reply.code(status).send(body(code, err.message));
+    return reply.code(status).send(body(code, err.message, err instanceof HttpError ? err.fields : undefined));
   });
 
   app.setNotFoundHandler((req, reply) => {

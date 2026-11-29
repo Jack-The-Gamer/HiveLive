@@ -14,7 +14,7 @@ import {
   type MediaFileView,
   type PlaybackInfo,
 } from "@hivelive/shared";
-import { isInside } from "@hivelive/shared/node";
+import { isInside, type LibraryRoots } from "@hivelive/shared/node";
 import type { SubtitleService } from "@hivelive/metadata-adapters";
 import { HttpError } from "../lib/errors.js";
 import { cachedImageUrl } from "./image-cache.js";
@@ -38,7 +38,8 @@ export class LibraryService {
   constructor(
     private readonly deps: {
       prisma: PrismaClient;
-      mediaRoot: string;
+      /** The library folders: files are only served or deleted inside them. */
+      library: LibraryRoots;
       subtitles: SubtitleService;
       playback: PlaybackService;
       tracking: TrackingService;
@@ -49,7 +50,7 @@ export class LibraryService {
     return {
       id: f.id,
       fileName: basename(f.path),
-      relativePath: relative(this.deps.mediaRoot, f.path),
+      relativePath: relative(this.deps.library.rootOf(f.path) ?? this.deps.library.current(), f.path),
       sizeBytes: Number(f.sizeBytes),
       container: f.container,
       resolution: f.resolution,
@@ -174,11 +175,11 @@ export class LibraryService {
     };
   }
 
-  /** A media file that's safe to serve: it exists in the DB and lives inside MEDIA_ROOT. */
+  /** A media file that's safe to serve: it exists in the DB and lives inside a library folder. */
   async servableFile(id: string): Promise<MediaFile> {
     const file = await this.deps.prisma.mediaFile.findUnique({ where: { id } });
     if (!file) throw new HttpError(404, "NOT_FOUND", "That file isn't in the library");
-    if (!isInside(file.path, this.deps.mediaRoot)) {
+    if (!this.deps.library.rootOf(file.path)) {
       throw new HttpError(403, "OUTSIDE_LIBRARY", "That file is outside the library folder");
     }
     return file;
@@ -223,7 +224,7 @@ export class LibraryService {
   }
 
   /**
-   * Removes a title. With deleteFiles, also deletes its organized copies, but only inside MEDIA_ROOT,
+   * Removes a title. With deleteFiles, also deletes its organized copies, but only inside a library folder,
    * so the download qBittorrent is seeding is never touched.
    */
   async remove(id: string, deleteFiles: boolean): Promise<void> {
@@ -232,7 +233,7 @@ export class LibraryService {
 
     if (deleteFiles) {
       for (const f of item.files) {
-        if (!isInside(f.path, this.deps.mediaRoot)) continue;
+        if (!this.deps.library.rootOf(f.path)) continue;
         await unlink(f.path).catch((err: NodeJS.ErrnoException) => {
           if (err.code !== "ENOENT") throw err;
         });
@@ -244,8 +245,10 @@ export class LibraryService {
 
   /** Removes now-empty folders upward (e.g. Season 01, then the show), stopping below Movies/TV/Anime. */
   private async pruneEmptyDirs(dir: string): Promise<void> {
+    const root = this.deps.library.rootOf(dir);
+    if (!root) return;
     let current = dir;
-    while (isInside(current, this.deps.mediaRoot) && relative(this.deps.mediaRoot, current).split(/[\\/]/).length > 1) {
+    while (isInside(current, root) && relative(root, current).split(/[\\/]/).length > 1) {
       const entries = await readdir(current).catch(() => null);
       if (!entries || entries.length > 0) return;
       await rmdir(current).catch(() => {});

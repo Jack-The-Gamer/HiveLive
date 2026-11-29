@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { createPrismaClient, type PrismaClient } from "@hivelive/db";
-import type { JobBackend, KeyValueStore } from "@hivelive/runtime";
+import { LibraryFolder, type JobBackend, type KeyValueStore } from "@hivelive/runtime";
 import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { loadWorkspaceEnv } from "@hivelive/shared/node";
 import { buildApp, type AppDeps } from "../src/app.js";
@@ -38,7 +38,10 @@ export async function createTestContext(
     NODE_ENV: "test",
     DATABASE_URL: testDatabaseUrl(),
     HIVELIVE_MASTER_KEY: TEST_MASTER_KEY,
-    MEDIA_ROOT: options.mediaRoot ?? join(tmpdir(), "hivelive-test-media"),
+    // The default folder, not MEDIA_ROOT (even if .env sets it): Settings can change it. Pass MEDIA_ROOT in env
+    // to fix it.
+    MEDIA_ROOT: "",
+    HIVELIVE_DEFAULT_MEDIA_ROOT: options.mediaRoot ?? join(tmpdir(), "hivelive-test-media"),
     CACHE_ROOT: join(tmpdir(), "hivelive-test-cache"),
     // Tests never reach GitHub; updates.test.ts turns this on against a mock.
     UPDATE_CHECK: "false",
@@ -46,7 +49,14 @@ export async function createTestContext(
   });
   const prisma = createPrismaClient(config.databaseUrl);
   const { kv, jobs } = createTestRuntime(prisma);
+  const libraryFolder = await LibraryFolder.load({
+    prisma,
+    kv,
+    defaultPath: config.mediaRoot,
+    lockedBy: config.mediaRootLocked ? "MEDIA_ROOT" : null,
+  });
   const app = await buildApp({
+    libraryFolder,
     config,
     prisma,
     kv,
@@ -66,6 +76,7 @@ export async function createTestContext(
         'TRUNCATE TABLE "User", "IndexerConfig", "DownloadClientConfig", "LibraryItem", "MediaFile", "AppSetting", "BackgroundJob", "P2pEntry", "BuiltinTorrent" CASCADE',
       );
       await kv.flush();
+      await libraryFolder.reload();
     },
     async signIn(role, username = role.toLowerCase()) {
       const password = "test-password-123";
@@ -77,6 +88,7 @@ export async function createTestContext(
     },
     async close() {
       await app.close();
+      await libraryFolder.close();
       await jobs.close();
       await kv.close();
       await prisma.$disconnect();

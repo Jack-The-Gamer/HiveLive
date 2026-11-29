@@ -55,8 +55,15 @@ export interface Config {
   trustProxy: boolean;
   /** 32-byte key for encrypting stored credentials. */
   masterKey: Buffer;
-  /** Organized library folder. Streaming and deletes are confined to it. */
+  /**
+   * The library folder from the environment: MEDIA_ROOT, or the data folder's media/. Folders chosen in Settings
+   * are LibraryFolder's (@hivelive/runtime); use that, not this, for where files are.
+   */
   mediaRoot: string;
+  /** MEDIA_ROOT is set, so Settings can't change the library folder (Docker sets it). */
+  mediaRootLocked: boolean;
+  /** HiveLive's data folder (DATA_DIR): a starting point in the folder browser. */
+  dataDir: string;
   /** Cache folder: artwork, converted streams, extracted subtitles. */
   cacheRoot: string;
   /** Where the built-in download client saves, unless Settings names another folder. */
@@ -100,6 +107,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: e.TRUST_PROXY === "true",
     masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
     mediaRoot: resolveMediaRoot(env),
+    mediaRootLocked: Boolean(env.MEDIA_ROOT),
+    dataDir: resolveDataPath(env.DATA_DIR || "./data"),
     cacheRoot: resolveDataPath(env.CACHE_ROOT || "./data/cache"),
     downloadsRoot: resolveDataPath(env.DOWNLOADS_ROOT || "./data/downloads"),
     pluginsDir: resolveDataPath(env.PLUGINS_DIR || "./data/plugins"),

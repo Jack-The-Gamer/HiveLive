@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN } from "../config.js";
+import { expectNoViolations as checkPage } from "./axe.js";
 
 /**
  * Automated accessibility checks (WCAG 2.2 A and AA rules that axe can test) on every main page, at desktop
@@ -22,22 +22,8 @@ test.afterAll(async () => {
   await page.context().close();
 });
 
-async function expectNoViolations(name: string) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  // One readable line per problem: rule, impact, and the first few elements it found.
-  const found = violations.map(
-    (v) =>
-      `${v.id} (${v.impact}): ${v.help}\n` +
-      v.nodes
-        .slice(0, 4)
-        // axe's summary has the details, e.g. the colours and ratio for contrast.
-        .map((n) => `    ${n.target.join(" ")}  ${(n.failureSummary ?? "").split("\n").slice(1).join(" ").trim().slice(0, 160)}`)
-        .join("\n"),
-  );
-  expect(found, `Accessibility problems on ${name}`).toEqual([]);
-}
+/** axe needs a page from its own context; every check here is on this one. */
+const expectNoViolations = (name: string) => checkPage(page, name);
 
 async function openItem(p: Page) {
   await p.goto("/library");

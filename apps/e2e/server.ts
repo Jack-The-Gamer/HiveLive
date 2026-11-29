@@ -70,7 +70,9 @@ const app = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
     // Set here so the server never picks up the dev Postgres from .env.
     DATABASE_URL: "pglite:memory",
     DATA_DIR: dirs.data,
-    MEDIA_ROOT: dirs.media,
+    // Not MEDIA_ROOT (which fixes the folder): first run chooses the library folder.
+    MEDIA_ROOT: "",
+    HIVELIVE_DEFAULT_MEDIA_ROOT: dirs.media,
     CACHE_ROOT: dirs.cache,
     DOWNLOADS_ROOT: dirs.downloads,
     PLUGINS_DIR: dirs.plugins,

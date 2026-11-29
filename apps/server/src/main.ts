@@ -108,7 +108,7 @@ if (args.background) {
 }
 
 // Starting the server: now load it.
-const [{ buildApp }, { loadConfig }, db, { createRuntime }, { SecretBox }, { BuiltinClient }, { EngineProcess }, { startWorker }] = await Promise.all([
+const [{ buildApp }, { loadConfig }, db, { createRuntime, LibraryFolder }, { SecretBox }, { BuiltinClient }, { EngineProcess }, { startWorker }] = await Promise.all([
   import("@hivelive/api/app"),
   import("@hivelive/api/config"),
   import("@hivelive/db"),
@@ -177,13 +177,21 @@ if (role === "all") {
 }
 
 // buildApp gives the engine its saved network connection, so restore it after.
-const app: Awaited<ReturnType<typeof buildApp>> | null = role === "worker" ? null : await buildApp({ config, prisma, kv, jobs, torrents });
+// One library folder for the API and worker (it follows Settings, and MEDIA_ROOT when that's set).
+const libraryFolder = await LibraryFolder.load({
+  prisma,
+  kv,
+  defaultPath: config.mediaRoot,
+  lockedBy: config.mediaRootLocked ? "MEDIA_ROOT" : null,
+});
+const app: Awaited<ReturnType<typeof buildApp>> | null =
+  role === "worker" ? null : await buildApp({ config, prisma, kv, jobs, torrents, libraryFolder });
 if (torrents) {
   const restored = await torrents.engine.restore();
   if (restored) console.log(`Built-in download client: ${restored} torrent(s) restored`);
 }
 const worker =
-  role === "api" ? null : await startWorker({ prisma, kv, jobs, masterKey: config.masterKey, env, builtin: torrents?.builtin ?? null });
+  role === "api" ? null : await startWorker({ prisma, kv, jobs, masterKey: config.masterKey, env, builtin: torrents?.builtin ?? null, libraryFolder });
 // The worker's timers don't hold the process open on their own.
 const keepAlive = role === "worker" ? setInterval(() => {}, 1 << 30) : null;
 
@@ -199,6 +207,7 @@ async function shutdown(signal: string) {
   await worker?.close();
   // Last of the torrent users gone: save every download's progress and stop.
   await torrents?.engine.close();
+  await libraryFolder.close();
   await jobs.close();
   await kv.close();
   await prisma.$disconnect();

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createSubtitleService } from "@hivelive/metadata-adapters";
-import { SecretBox } from "@hivelive/shared/node";
+import { fixedLibraryRoots, SecretBox } from "@hivelive/shared/node";
 import type { LibraryItemDetail, PlaybackInfo, SubtitleSearchResult, SubtitleTrackView } from "@hivelive/shared";
 import {
   MOCK_OPENSUBTITLES_KEY,
@@ -158,7 +158,7 @@ describe("OpenSubtitles", () => {
     const service = createSubtitleService({
       prisma: ctx.prisma,
       secrets: new SecretBox(Buffer.alloc(32, 7)), // same test key the app uses
-      mediaRoot: media,
+      library: fixedLibraryRoots(media),
       apiUrl: mock.openSubtitlesApi,
       minIntervalMs: 0,
     });

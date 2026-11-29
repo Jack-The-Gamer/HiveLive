@@ -54,10 +54,13 @@ export function packagedDefaults(home: string, platform: NodeJS.Platform = proce
   return defaults;
 }
 
-/** Folders inside the data folder, unless set on their own (the Docker image and older .env files set them). */
+/**
+ * Folders inside the data folder, unless set on their own (the Docker image and older .env files set them). The
+ * library folder's default has its own name: MEDIA_ROOT set means it's fixed, and Settings can't change it.
+ */
 export function dataFolderDefaults(dataDir: string): Record<string, string> {
   return {
-    MEDIA_ROOT: join(dataDir, "media"),
+    HIVELIVE_DEFAULT_MEDIA_ROOT: join(dataDir, "media"),
     DOWNLOADS_ROOT: join(dataDir, "downloads"),
     CACHE_ROOT: join(dataDir, "cache"),
     PLUGINS_DIR: join(dataDir, "plugins"),

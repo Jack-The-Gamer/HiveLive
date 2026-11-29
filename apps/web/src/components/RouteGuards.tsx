@@ -20,6 +20,8 @@ export function RequireAuth() {
   if (status.isPending || me.isPending) return <Spinner />;
   if (status.data.setupRequired) return <Navigate to="/setup" replace />;
   if (!me.data) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  // An admin who hasn't finished first-run setup goes there first (addendum 2, phase E).
+  if (status.data.firstRun && location.pathname !== "/welcome") return <Navigate to="/welcome" replace />;
   return <Outlet />;
 }
 

@@ -39,7 +39,7 @@ describe("health", () => {
 describe("first-run setup", () => {
   it("reports setup required on a fresh install", async () => {
     const res = await ctx.app.inject({ method: "GET", url: `${AUTH}/status` });
-    expect(res.json()).toEqual({ setupRequired: true, user: null });
+    expect(res.json()).toEqual({ setupRequired: true, user: null, firstRun: false });
   });
 
   it("requires the responsibility acknowledgement", async () => {
@@ -70,9 +70,10 @@ describe("first-run setup", () => {
     // The status says who's signed in, and answers signed out without a 401.
     const signedOut = await ctx.app.inject({ method: "GET", url: `${AUTH}/status` });
     expect(signedOut.statusCode).toBe(200);
-    expect(signedOut.json()).toEqual({ setupRequired: false, user: null });
+    expect(signedOut.json()).toEqual({ setupRequired: false, user: null, firstRun: false });
     const signedIn = await ctx.app.inject({ method: "GET", url: `${AUTH}/status`, cookies: { hl_session: sessionCookie(res) } });
-    expect(signedIn.json()).toEqual({ setupRequired: false, user: res.json().user });
+    // The new admin goes through first-run setup next.
+    expect(signedIn.json()).toEqual({ setupRequired: false, user: res.json().user, firstRun: true });
   });
 
   it("refuses a second setup", async () => {

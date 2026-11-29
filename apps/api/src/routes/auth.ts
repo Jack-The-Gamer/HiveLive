@@ -1,6 +1,6 @@
 import type { CookieSerializeOptions } from "@fastify/cookie";
 import type { FastifyPluginAsync } from "fastify";
-import { loginRequestSchema, setupRequestSchema, type AuthStatus } from "@hivelive/shared";
+import { FIRST_RUN_SETTING, loginRequestSchema, setupRequestSchema, type AuthStatus } from "@hivelive/shared";
 import { SESSION_COOKIE, toPublicUser } from "../auth/guard.js";
 import { HttpError } from "../lib/errors.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
@@ -20,7 +20,13 @@ export const authRoutes: FastifyPluginAsync<RouteDeps> = async (app, { config, p
   };
 
   app.get("/status", async (req): Promise<AuthStatus> => {
-    return { setupRequired: (await prisma.user.count()) === 0, user: await guards.currentUser(req) };
+    const user = await guards.currentUser(req);
+    let firstRun = false;
+    if (user?.role === "ADMIN") {
+      const row = await prisma.appSetting.findUnique({ where: { key: FIRST_RUN_SETTING } });
+      firstRun = (row?.value as { pending?: boolean } | null)?.pending === true;
+    }
+    return { setupRequired: (await prisma.user.count()) === 0, user, firstRun };
   });
 
   // First run: creates the admin account. Locked once any user exists.
@@ -33,7 +39,7 @@ export const authRoutes: FastifyPluginAsync<RouteDeps> = async (app, { config, p
         if ((await tx.user.count()) > 0) {
           throw new HttpError(409, "SETUP_COMPLETE", "HiveLive is already set up. Sign in instead.");
         }
-        return tx.user.create({
+        const admin = await tx.user.create({
           data: {
             username: input.username,
             passwordHash,
@@ -41,6 +47,10 @@ export const authRoutes: FastifyPluginAsync<RouteDeps> = async (app, { config, p
             acknowledgedTermsAt: new Date(),
           },
         });
+        // A new install: the admin goes through first-run setup next. Installs set up before it never see it.
+        const value = { pending: true };
+        await tx.appSetting.upsert({ where: { key: FIRST_RUN_SETTING }, create: { key: FIRST_RUN_SETTING, value }, update: { value } });
+        return admin;
       },
       { isolationLevel: "Serializable" },
     );

@@ -6,6 +6,7 @@ import { DbStore, type KeyValueStore } from "./kv.js";
 export { DbStore, type DbStoreOptions, type KeyValueStore } from "./kv.js";
 export { type JobBackend, type JobProcessor, type JobQueue, type JobWorkerOptions, type QueuedJob } from "./jobs.js";
 export { DbJobs, type DbJobsOptions } from "./db-jobs.js";
+export { LibraryFolder, type LibraryFolderOptions } from "./library-folder.js";
 
 export interface Runtime {
   kv: KeyValueStore;
