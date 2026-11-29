@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildP2pEntries, magnetFor, normalizeIndexTitle, p2pActive, p2pDisplayTitle, p2pIndexEndpoint } from "../src/p2p-index.js";
+import { buildP2pEntries, magnetFor, normalizeIndexTitle, p2pActive, p2pDisplayTitle } from "../src/p2p-index.js";
 import { metadataHash, sealP2pEntry } from "../src/node/p2p-index.js";
 
 const hash = (char: string) => char.repeat(40);
@@ -72,15 +72,9 @@ describe("P2P index entries", () => {
     );
   });
 
-  it("is off until this HiveLive opts in, and every install uses the same index address", () => {
+  it("is off until this HiveLive opts in", () => {
     expect(p2pActive({ contribute: false })).toBe(false);
     expect(p2pActive({ contribute: true })).toBe(true);
-    expect(p2pIndexEndpoint({})).toEqual({ url: null, coordinator: false });
-    expect(p2pIndexEndpoint({ P2P_INDEX_URL: "http://index.example:8080/", P2P_INDEX_COORDINATOR: "true" })).toEqual({
-      url: "http://index.example:8080",
-      coordinator: true,
-    });
-    expect(() => p2pIndexEndpoint({ P2P_INDEX_URL: "not a url" })).toThrow(/P2P_INDEX_URL/);
   });
 });
 

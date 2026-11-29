@@ -1,8 +1,11 @@
+import { createServer, type AddressInfo } from "node:net";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createPrismaClient, saveP2pSettings } from "@hivelive/db";
 import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
-import { loadWorkspaceEnv, SecretBox } from "@hivelive/shared/node";
+import { buildP2pEntries } from "@hivelive/shared";
+import { loadWorkspaceEnv, sealP2pEntry, SecretBox } from "@hivelive/shared/node";
 import type { TorrentClient, TorrentInfo } from "@hivelive/torrent-clients";
+import { P2pMesh } from "../src/p2p-mesh.js";
 import { syncP2pIndex } from "../src/p2p-sync.js";
 
 loadWorkspaceEnv();
@@ -45,8 +48,7 @@ describe("P2P index sync", () => {
     });
 
     const client = fakeClient({ hash: infoHash, status: "PAUSED" });
-    const index = { url: null, coordinator: true };
-    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client, index });
+    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client });
 
     const entry = await prisma.p2pEntry.findUniqueOrThrow({ where: { infoHash }, include: { announcements: true } });
     expect(entry.title).toBe("Sintel (2010)");
@@ -61,11 +63,75 @@ describe("P2P index sync", () => {
       libraryItemIds: [],
       peerId: "a".repeat(32),
     });
-    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client, index });
+    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client });
     expect(await prisma.p2pEntry.count()).toBe(0);
     expect(client.paused).toEqual([infoHash]);
   });
+
+  it("exchanges listings with another HiveLive and does not keep that peer's address", async () => {
+    const theirs = "b".repeat(40);
+    const theirPeer = "c".repeat(32);
+    let seenPeer = "";
+    const peer = createServer((socket) => {
+      const chunks: Buffer[] = [];
+      socket.on("data", (chunk) => {
+        chunks.push(chunk);
+        const buf = Buffer.concat(chunks);
+        if (buf.length < 4) return;
+        const length = buf.readUInt32BE(0);
+        if (buf.length < 4 + length) return;
+        seenPeer = (JSON.parse(buf.subarray(4, 4 + length).toString()) as { peerId: string }).peerId;
+        const body = Buffer.from(JSON.stringify({ peerId: theirPeer, entries: [{ ...listing(theirs), seeding: true }] }));
+        const frame = Buffer.alloc(4 + body.length);
+        frame.writeUInt32BE(body.length, 0);
+        body.copy(frame, 4);
+        socket.end(frame);
+      });
+    });
+    await new Promise<void>((resolve) => peer.listen(0, "127.0.0.1", resolve));
+    const port = (peer.address() as AddressInfo).port;
+    const mesh = new P2pMesh({
+      prisma,
+      log: silent,
+      discover: async () => [{ host: "127.0.0.1", port }],
+    });
+    try {
+      const result = await mesh.publish({
+        peerId: "a".repeat(32),
+        entries: [{ ...listing(infoHash), seeding: true }],
+      });
+      expect(result.reached).toBe(1);
+      expect(result.error).toBeNull();
+      expect(seenPeer).toBe("a".repeat(32));
+      const stored = await prisma.p2pEntry.findUniqueOrThrow({ where: { infoHash: theirs }, include: { announcements: true } });
+      expect(stored.announcements.map((row) => row.peerId)).toEqual([theirPeer]);
+      const recorded = JSON.stringify(stored, (_key, value) => (typeof value === "bigint" ? value.toString() : value));
+      expect(recorded).not.toContain("127.0.0.1");
+    } finally {
+      await mesh.close();
+      await new Promise<void>((resolve) => peer.close(() => resolve()));
+    }
+  });
 });
+
+function listing(hash: string) {
+  const [draft] = buildP2pEntries([
+    {
+      infoHash: hash,
+      title: "Sintel",
+      year: 2010,
+      mediaType: "movie",
+      tmdbId: null,
+      sizeBytes: 5000,
+      quality: "1080p",
+      language: "en",
+      season: null,
+      episode: null,
+      episodeTitle: null,
+    },
+  ]);
+  return sealP2pEntry(draft!);
+}
 
 const silent = { info() {}, warn() {}, error() {} };
 

@@ -48,7 +48,7 @@ import { MetadataService } from "./services/metadata-service.js";
 import { imageRoutes } from "./routes/images.js";
 import { metadataSettingsRoutes } from "./routes/settings-metadata.js";
 import { P2pIndexService } from "./services/p2p-index-service.js";
-import { p2pCoordinatorRoutes, p2pSettingsRoutes } from "./routes/p2p-index.js";
+import { p2pSettingsRoutes } from "./routes/p2p-index.js";
 import { librarySettingsRoutes } from "./routes/settings-library.js";
 import { updateSettingsRoutes } from "./routes/settings-updates.js";
 import { LibraryFolderService } from "./services/library-folder-service.js";
@@ -140,13 +140,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.addHook("onClose", () => plugins.close());
   const secrets = new SecretBox(deps.config.masterKey);
-  const p2p = new P2pIndexService({
-    prisma: deps.prisma,
-    kv: deps.kv,
-    jobs: deps.jobs,
-    log: app.log,
-    index: deps.config.p2p,
-  });
+  const p2p = new P2pIndexService({ prisma: deps.prisma, kv: deps.kv, jobs: deps.jobs, log: app.log });
   const indexers = new IndexerService({
     prisma: deps.prisma,
     kv: deps.kv,
@@ -270,9 +264,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(subtitleSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/subtitles` });
   await app.register(indexerSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/indexers` });
   await app.register(p2pSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/p2p-index` });
-  if (deps.config.p2p.coordinator) {
-    await app.register(p2pCoordinatorRoutes, { ...routeDeps, prefix: `${API_PREFIX}/p2p` });
-  }
   await app.register(updateSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/updates` });
   await app.register(librarySettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/library` });
   await app.register(downloadClientSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/download-client` });

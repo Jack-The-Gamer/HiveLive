@@ -15,10 +15,9 @@ This creates a distributed, organized alternative to public trackers — priorit
 ## Core Architecture
 
 ### Components
-1. **HiveLive Coordination Server**
-   - Lightweight signaling, metadata indexing, and peer discovery.
-   - Does **not** store actual media files.
-   - Maintains a distributed hash table (DHT) or similar for content discovery.
+1. **People's library**
+   - No central server and no accounts. Opted-in HiveLives find each other on the public DHT and exchange titles and infohashes.
+   - Does **not** store actual media files, and does not store who someone is.
 
 2. **Client-Side Seeding**
    - Users optionally enable "Contribute to Index" for their permanent library (or selected portions).
@@ -60,9 +59,9 @@ This creates a distributed, organized alternative to public trackers — priorit
 
 ## Phase 2 as built
 
-The index is off until an admin opts in. Opting in shares the whole library, or only the titles they pick, with every other HiveLive that has also opted in, and search includes what those libraries list. It is one index for the app, not a household or a group of servers that share a key. It stores titles and infohashes, not files, file paths or account names. Seeding stays in the download client you already use.
+The index is off until an admin opts in. Opting in shares the whole library, or only the titles they pick, with every other HiveLive that has also opted in, and search includes what those libraries list. It is one people's library for the app: anonymous in the sense that there is no account and no central server recording who shared what. A random id stands in for this install. Peers can see this machine's network address, the same way any torrent swarm can.
 
-Every install publishes to and searches the same address (`P2P_INDEX_URL`, or the address shipped with HiveLive). One deployment runs with `P2P_INDEX_COORDINATOR=true` and keeps that index; the others do not store each other's listings. A public DHT, end-to-end encryption beyond the download client's protocol encryption, and phase 3 (ranking, verification, incentives) are not part of this version.
+Peers find each other on the public BitTorrent DHT and exchange titles and infohashes directly. Each HiveLive keeps the listings it has heard, and drops a peer's listings a couple of days after that peer stops repeating them. Nothing is stored about a peer except that random id and the titles. Seeding stays in the download client you already use. End-to-end encryption beyond that client's protocol encryption, and phase 3 (ranking, verification, incentives), are not part of this version.
 
 ---
 

@@ -45,9 +45,6 @@ export async function createTestContext(
     CACHE_ROOT: join(tmpdir(), "hivelive-test-cache"),
     // Tests never reach GitHub; updates.test.ts turns this on against a mock.
     UPDATE_CHECK: "false",
-    // A normal install: not the shared index, and not pointed at one, unless the test says so.
-    P2P_INDEX_URL: "",
-    P2P_INDEX_COORDINATOR: "false",
     ...options.env,
   });
   const prisma = createPrismaClient(config.databaseUrl);

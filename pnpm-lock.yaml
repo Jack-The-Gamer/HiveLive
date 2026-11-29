@@ -216,6 +216,9 @@ importers:
       '@hivelive/torrent-clients':
         specifier: workspace:*
         version: link:../../packages/torrent-clients
+      bittorrent-dht:
+        specifier: ^11.0.12
+        version: 11.0.12
     devDependencies:
       vitest:
         specifier: ^4.1.12
@@ -223,34 +226,6 @@ importers:
       webtorrent:
         specifier: ^3.0.21
         version: 3.0.21(bare-buffer@3.7.1)(bare-url@2.5.6)
-
-  dist/hivelive-0.1.0-windows-x64/app/node_modules/.pnpm/@hivelive+db@file+packages+_b27b9d8fb0ee9c5a5239c7dbbe1d9b71/node_modules/@hivelive/db:
-    dependencies:
-      '@electric-sql/pglite':
-        specifier: 0.5.10
-        version: 0.5.10
-      '@hivelive/shared':
-        specifier: workspace:*
-        version: link:../../../../../../../../../packages/shared
-      '@prisma/client':
-        specifier: 6.19.3
-        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-      pglite-prisma-adapter:
-        specifier: 0.6.1
-        version: 0.6.1(@electric-sql/pglite@0.5.10)(@prisma/client@6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3))
-    devDependencies:
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
-      dotenv-cli:
-        specifier: ^10.0.0
-        version: 10.0.0
-      prisma:
-        specifier: ^6.19.3
-        version: 6.19.3(typescript@5.9.3)
 
   packages/db:
     dependencies:

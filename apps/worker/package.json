@@ -18,7 +18,8 @@
     "@hivelive/plugins": "workspace:*",
     "@hivelive/runtime": "workspace:*",
     "@hivelive/shared": "workspace:*",
-    "@hivelive/torrent-clients": "workspace:*"
+    "@hivelive/torrent-clients": "workspace:*",
+    "bittorrent-dht": "^11.0.12"
   },
   "devDependencies": {
     "vitest": "^4.1.12",

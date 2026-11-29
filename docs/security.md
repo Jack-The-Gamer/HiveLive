@@ -59,8 +59,6 @@ Per client IP, and each row has its own counter (`apps/api/src/lib/rate-limits.t
 | Starting a stream while downloading | 10 per minute |
 | Starting a conversion (seeking starts a new one) | 60 per minute |
 | Saving or testing a webhook | 10 per minute |
-| Publishing to this server's P2P index | 20 per minute |
-| Searching this server's P2P index | 60 per minute |
 | Uploading a plugin | 10 per minute |
 | Checking for updates now | 10 per minute |
 
@@ -96,11 +94,12 @@ never sent back to the browser. Back the master key up separately from the datab
 
 ## P2P index
 
-The index is shared by every HiveLive that opts in. A normal install does not expose it. The one deployment run
-with `P2P_INDEX_COORDINATOR=true` does: `POST /api/v1/p2p/announce` and `GET /api/v1/p2p/search` take listings
-and searches from any HiveLive, with no session and no shared secret, and they are rate-limited. They store
-titles, infohashes and a random peer id. They do not store account names, file paths or video. Other installs
-send those requests only after an admin opts in, to `P2P_INDEX_URL`, with a generic `User-Agent: HiveLive`.
+Off until an admin opts in. Opted-in HiveLives find each other on the public BitTorrent DHT and exchange titles
+and infohashes over a direct connection. There is no account and no central server. What is stored is the
+listing and a random peer id, for a couple of days after the peer last sent it. Addresses, account names, file
+paths and video are not stored. A peer in the swarm can see this machine's network address. `P2P_INDEX_PORT`
+is the listening port (a free port unless you set one). The exchange stays on the normal connection, not the
+VPN-bound torrent engine.
 
 ## Dependencies
 

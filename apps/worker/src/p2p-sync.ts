@@ -6,14 +6,13 @@ import {
   P2P_MAX_ENTRIES,
   parseQuality,
   p2pActive,
-  p2pIndexEndpoint,
   SEARCH_CACHE_GENERATION_KEY,
   type ContributionFile,
-  type P2pIndexEndpoint,
+  type P2pAnnounce,
   type P2pMediaType,
   type P2pStoredStatus,
 } from "@hivelive/shared";
-import { announceToIndex, P2pIndexError, sealP2pEntry, type SecretBox } from "@hivelive/shared/node";
+import { sealP2pEntry, type SecretBox } from "@hivelive/shared/node";
 import { resolveClient, TorrentClientError, type BuiltinClient, type TorrentClient, type TorrentInfo } from "@hivelive/torrent-clients";
 
 export interface P2pSyncDeps {
@@ -25,8 +24,8 @@ export interface P2pSyncDeps {
   clientFor?: () => Promise<TorrentClient | null>;
   /** This process's built-in download client, if it has one. */
   builtin?: BuiltinClient | null;
-  /** Defaults to `P2P_INDEX_URL` / `P2P_INDEX_COORDINATOR` in the environment. */
-  index?: P2pIndexEndpoint;
+  /** Exchanges this library with other HiveLives. Tests omit it and only update the local copy. */
+  mesh?: { publish(body: P2pAnnounce): Promise<{ reached: number; error: string | null }> };
 }
 
 const MEDIA: Record<string, P2pMediaType> = { MOVIE: "movie", TV: "tv", ANIME: "anime" };
@@ -37,7 +36,6 @@ const MEDIA: Record<string, P2pMediaType> = { MOVIE: "movie", TV: "tv", ANIME: "
  */
 export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
   const { prisma, secrets, kv, log = console } = deps;
-  const index = deps.index ?? p2pIndexEndpoint(process.env);
   const { settings, status } = await loadP2pConfig(prisma);
   const next: P2pStoredStatus = { ...status, lastSyncAt: new Date().toISOString(), lastError: null };
 
@@ -74,8 +72,7 @@ export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
   const errors: string[] = [];
   if (truncated) errors.push(`Only the first ${P2P_MAX_ENTRIES} titles were published.`);
 
-  // Kept locally so pausing or turning contribution off can find the torrents this server asked to seed.
-  // On the install that keeps the index, this table is the shared index.
+  // Our own copy of what we share, so search includes it and turning sharing off can find those torrents.
   let listedLocally = false;
   try {
     await replacePeerEntries(prisma, settings.peerId, sharing ? entries : []);
@@ -84,21 +81,17 @@ export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
     errors.push(err instanceof Error ? err.message : "Couldn't update the local index.");
   }
 
-  let shared = index.coordinator && listedLocally;
-  if (!index.coordinator && index.url && (sharing || status.publishedCount > 0)) {
-    try {
-      await announceToIndex(index.url, { peerId: settings.peerId, entries: sharing ? entries : [] }, AbortSignal.timeout(20_000));
-      shared = true;
-    } catch (err) {
-      errors.push(err instanceof P2pIndexError ? err.message : "Couldn't reach the HiveLive index.");
-    }
-  } else if (!index.coordinator && !index.url && sharing) {
-    errors.push("This HiveLive doesn't have the shared index address, so nothing was published.");
+  if (deps.mesh && (sharing || status.publishedCount > 0)) {
+    const exchanged = await deps.mesh.publish(
+      { peerId: settings.peerId, entries: sharing ? entries : [] },
+      { stay: sharing },
+    );
+    if (exchanged.error) errors.push(exchanged.error);
   }
 
   if (!next.lastError && errors.length > 0) next.lastError = errors[0] ?? null;
   else if (errors.length > 0 && next.lastError) next.lastError = `${next.lastError} ${errors[0]}`;
-  next.publishedCount = shared && sharing ? entries.length : 0;
+  next.publishedCount = listedLocally && sharing ? entries.length : 0;
   next.seedingCount = sharing && !settings.paused ? seeding.size : 0;
   await saveP2pStatus(prisma, next);
   await kv.incr(SEARCH_CACHE_GENERATION_KEY);

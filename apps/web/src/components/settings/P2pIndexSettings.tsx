@@ -38,22 +38,23 @@ export function P2pIndexSettings() {
           P2P index
         </h2>
         <p className="text-sm text-zinc-400">
-          An optional index shared by everyone who uses HiveLive and turns this on. You choose the whole library or certain
-          titles. Search then includes what those other libraries are sharing, and they can find what you share. HiveLive lists
-          titles and torrent ids only — never the video files, and never an account name. Nothing is shared until you turn this
-          on.
+          A library made by the people who use HiveLive. No account, and no central server keeping one. Share the whole library
+          or certain titles. Search then includes what other people are sharing, and they can find what you share. HiveLive
+          sends titles and torrent ids under a random id — never your name, and never the video files. Nothing is shared until
+          you turn this on.
         </p>
       </div>
 
       <div className="space-y-5 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="font-medium">Share with the HiveLive index</p>
+            <p className="font-medium">Share your library</p>
             <p className="text-sm text-zinc-400">
-              {form.contribute ? "On" : "Off"}. Lists the library you choose, and asks your download client to keep seeding it.
+              {form.contribute ? "On" : "Off"}. Lists the library you choose for other people, and asks your download client to
+              keep seeding it.
             </p>
           </div>
-          <Switch checked={form.contribute} onChange={(contribute) => update({ contribute })} label="Share with the HiveLive index" />
+          <Switch checked={form.contribute} onChange={(contribute) => update({ contribute })} label="Share your library" />
         </div>
 
         {form.contribute && (
@@ -83,15 +84,10 @@ export function P2pIndexSettings() {
           </>
         )}
 
-        {!data.sharedIndex && (
-          <p className="text-sm text-zinc-400">
-            This HiveLive doesn't have the shared index address yet, so it can't publish your library or search anyone else's.
-          </p>
-        )}
-
         <p className="text-sm text-zinc-400">
-          Video moves peer to peer through your download client. Turn on protocol encryption there if you want those transfers
-          encrypted. HiveLive does not see the file bytes.
+          HiveLives find each other on their own. A peer can see this machine's network address, the same way any torrent swarm
+          can, and not who you are. The video itself moves through your download client. Turn on protocol encryption there if
+          you want those transfers encrypted. HiveLive does not see the file bytes.
         </p>
 
         <p className="text-sm text-zinc-300" role="status">

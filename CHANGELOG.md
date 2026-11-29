@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2 (2026-11-29)
+
+### P2P index
+- The P2P index is a people's library: opted-in HiveLives find each other on the public DHT and exchange titles and torrent ids directly. No account, and no central server. A peer can see this machine's address, as with any swarm, and not who you are.
+- `P2P_INDEX_URL` and `P2P_INDEX_COORDINATOR` are gone. `P2P_INDEX_PORT` is the port other HiveLives connect to (a free port unless you set one).
+
+### Upgrading
+- A 0.2.1 index address is no longer used. Turn sharing on again under **Settings → P2P index**. Set `P2P_INDEX_PORT` only when you want a fixed port for other HiveLives to connect to.
+
 ## 0.2.1 (2026-11-29)
 
 ### P2P index

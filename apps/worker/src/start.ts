@@ -18,6 +18,7 @@ import { createNotifier } from "./processors/notify.js";
 import { createOrganizer, type OrganizeJobData } from "./processors/organize-library.js";
 import { createProber } from "./processors/probe-media.js";
 import { processSystemJob } from "./processors/system.js";
+import { P2pMesh } from "./p2p-mesh.js";
 import { syncP2pIndex } from "./p2p-sync.js";
 
 export interface WorkerDeps {
@@ -93,6 +94,11 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
   });
   await jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {});
 
+  const mesh = new P2pMesh({
+    prisma,
+    port: indexPort(env.P2P_INDEX_PORT),
+    log: console,
+  });
   const processors: Partial<Record<QueueName, { processor: JobProcessor<never>; concurrency: number }>> = {
     [QUEUES.system]: { processor: processSystemJob, concurrency: 2 },
     // One at a time, so two downloads of the same show can't create duplicate library entries.
@@ -104,7 +110,7 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
     // Uses the same rate-limited providers as enrichment.
     [QUEUES.checkEpisodes]: { processor: notifier.processor, concurrency: 1 },
     [QUEUES.p2pIndex]: {
-      processor: async () => syncP2pIndex({ prisma, secrets, kv, log: console, builtin }),
+      processor: async () => syncP2pIndex({ prisma, secrets, kv, log: console, builtin, mesh }),
       concurrency: 1,
     },
   };
@@ -138,9 +144,17 @@ export async function startWorker({ prisma, kv, jobs, masterKey, env = process.e
   return {
     async close() {
       downloadSync.stop();
+      await mesh.close();
       await jobs.close();
       await plugins.close();
       if (ownsLibraryFolder) await library.close();
     },
   };
+}
+
+/** `P2P_INDEX_PORT`: a fixed port to forward, or 0 (the default) for a free one. */
+function indexPort(raw: string | undefined): number {
+  if (!raw) return 0;
+  const port = Number(raw);
+  return Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 0;
 }

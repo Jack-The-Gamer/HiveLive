@@ -17,37 +17,8 @@ export const SEARCH_CACHE_GENERATION_KEY = "hl:search:gen";
 export const P2P_SETTINGS_KEY = "p2p-index";
 export const P2P_STATUS_KEY = "p2p-index-status";
 
-/**
- * Address of the one index every opted-in HiveLive uses. Empty until that index is running.
- * `P2P_INDEX_URL` overrides it (tests, or a build pointed somewhere else).
- */
-export const DEFAULT_P2P_INDEX_URL = "";
-
-/** Where this HiveLive publishes and searches. `coordinator` means this process keeps the shared index. */
-export interface P2pIndexEndpoint {
-  url: string | null;
-  coordinator: boolean;
-}
-
-/** The shared index address for this process. A bad `P2P_INDEX_URL` throws. */
-export function p2pIndexEndpoint(env: { P2P_INDEX_URL?: string; P2P_INDEX_COORDINATOR?: string }): P2pIndexEndpoint {
-  const raw = (env.P2P_INDEX_URL ?? DEFAULT_P2P_INDEX_URL).trim().replace(/\/+$/, "");
-  if (raw !== "" && !/^https?:\/\//i.test(raw)) {
-    throw new Error("P2P_INDEX_URL must be an http:// or https:// address.");
-  }
-  let url: URL | null = null;
-  if (raw !== "") {
-    try {
-      url = new URL(raw);
-    } catch {
-      throw new Error("P2P_INDEX_URL must be an http:// or https:// address.");
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error("P2P_INDEX_URL must be an http:// or https:// address.");
-    }
-  }
-  return { url: url?.origin === undefined ? null : url.href.replace(/\/+$/, ""), coordinator: env.P2P_INDEX_COORDINATOR === "true" };
-}
+/** Hashed into the DHT infohash opted-in HiveLives use to find each other. Not a server address. */
+export const P2P_INDEX_SWARM = "hivelive-people-library-v1";
 
 export const p2pStoredSettingsSchema = z.object({
   contribute: z.boolean(),
@@ -94,8 +65,6 @@ export interface P2pIndexSettingsView {
   libraryItemIds: string[];
   /** Random id for this server. Not an account name. */
   peerId: string;
-  /** False when this build has no shared index address and isn't the index itself. */
-  sharedIndex: boolean;
   lastSyncAt: string | null;
   lastError: string | null;
   publishedCount: number;

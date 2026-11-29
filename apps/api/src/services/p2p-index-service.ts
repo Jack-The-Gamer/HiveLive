@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { PrismaClient } from "@hivelive/db";
-import { loadP2pConfig, replacePeerEntries, saveP2pSettings, searchP2pEntries } from "@hivelive/db";
+import { loadP2pConfig, saveP2pSettings, searchP2pEntries } from "@hivelive/db";
 import type { JobBackend, KeyValueStore } from "@hivelive/runtime";
 import {
   magnetFor,
@@ -10,10 +10,7 @@ import {
   QUEUES,
   SEARCH_CACHE_GENERATION_KEY,
   type IndexerSearchStatus,
-  type P2pAnnounce,
-  type P2pEntryDraft,
   type P2pHit,
-  type P2pIndexEndpoint,
   type P2pIndexJobData,
   type P2pIndexSettingsView,
   type P2pSettingsUpdate,
@@ -21,7 +18,6 @@ import {
   type P2pStoredStatus,
   type SearchType,
 } from "@hivelive/shared";
-import { P2pIndexError, sealP2pEntry, searchIndex } from "@hivelive/shared/node";
 import type { StoredResult } from "./indexer-service.js";
 
 export interface P2pIndexServiceDeps {
@@ -29,17 +25,15 @@ export interface P2pIndexServiceDeps {
   kv: KeyValueStore;
   jobs: JobBackend;
   log: FastifyBaseLogger;
-  /** The one index every opted-in HiveLive uses. */
-  index: P2pIndexEndpoint;
 }
 
-/** Settings, search, and the coordinator endpoints for the P2P index (blueprint addendum 1). */
+/** Settings and search for the people's library (blueprint addendum 1). Listings arrive from other HiveLives. */
 export class P2pIndexService {
   constructor(private readonly deps: P2pIndexServiceDeps) {}
 
   async view(): Promise<P2pIndexSettingsView> {
     const config = await this.config();
-    return toView(config.settings, config.status, this.deps.index);
+    return toView(config.settings, config.status);
   }
 
   async update(input: P2pSettingsUpdate): Promise<P2pIndexSettingsView> {
@@ -66,29 +60,14 @@ export class P2pIndexService {
     await saveP2pSettings(this.deps.prisma, next);
     await this.deps.kv.incr(SEARCH_CACHE_GENERATION_KEY);
     await this.enqueue();
-    return toView(next, status, this.deps.index);
+    return toView(next, status);
   }
 
   async enqueue(): Promise<void> {
     await this.deps.jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {});
   }
 
-  /** Other HiveLives replace their listings here. Metadata is re-hashed so a bad hash can't be stored. */
-  async ingest(body: P2pAnnounce): Promise<void> {
-    const entries = body.entries.map((entry) => {
-      const { seeding, metadataHash: _ignored, ...draft } = entry;
-      return { ...sealP2pEntry(draft as P2pEntryDraft), seeding };
-    });
-    await replacePeerEntries(this.deps.prisma, body.peerId, entries);
-    await this.deps.kv.incr(SEARCH_CACHE_GENERATION_KEY);
-  }
-
-  /** This server's table only, for other HiveLive servers calling the coordinator. */
-  async searchLocal(q: string, type: SearchType): Promise<P2pHit[]> {
-    return searchP2pEntries(this.deps.prisma, q, type);
-  }
-
-  /** Results for the unified search. Null status when the index is fully off. */
+  /** Results for the unified search, from listings other HiveLives have exchanged with this one. Null when sharing is off. */
   async search(q: string, type: SearchType): Promise<{ results: StoredResult[]; status: IndexerSearchStatus | null }> {
     const { settings } = await this.config();
     if (!p2pActive(settings)) return { results: [], status: null };
@@ -96,24 +75,11 @@ export class P2pIndexService {
     const started = performance.now();
     const hits: P2pHit[] = [];
     let failure: string | null = null;
-    const { index } = this.deps;
-
-    if (index.coordinator) {
-      try {
-        hits.push(...(await searchP2pEntries(this.deps.prisma, q, type)));
-      } catch (err) {
-        failure = "Couldn't read the HiveLive index.";
-        this.deps.log.error({ err }, "p2p index search failed");
-      }
-    } else if (index.url) {
-      try {
-        hits.push(...(await searchIndex(index.url, { q, type }, AbortSignal.timeout(8_000))));
-      } catch (err) {
-        failure = err instanceof P2pIndexError ? err.message : "The HiveLive index didn't answer.";
-        if (!(err instanceof P2pIndexError)) this.deps.log.error({ err }, "p2p index search failed");
-      }
-    } else {
-      failure = "This HiveLive doesn't have the shared index address.";
+    try {
+      hits.push(...(await searchP2pEntries(this.deps.prisma, q, type)));
+    } catch (err) {
+      failure = "Couldn't read the library index.";
+      this.deps.log.error({ err }, "p2p index search failed");
     }
 
     const merged = mergeHits(hits);
@@ -135,14 +101,13 @@ export class P2pIndexService {
   }
 }
 
-function toView(settings: P2pStoredSettings, status: P2pStoredStatus, index: P2pIndexEndpoint): P2pIndexSettingsView {
+function toView(settings: P2pStoredSettings, status: P2pStoredStatus): P2pIndexSettingsView {
   return {
     contribute: settings.contribute,
     paused: settings.paused,
     scope: settings.scope,
     libraryItemIds: settings.libraryItemIds,
     peerId: settings.peerId,
-    sharedIndex: index.coordinator || index.url !== null,
     lastSyncAt: status.lastSyncAt,
     lastError: status.lastError,
     publishedCount: status.publishedCount,
