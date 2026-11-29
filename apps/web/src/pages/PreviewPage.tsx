@@ -85,20 +85,35 @@ function Preview({ view }: { view: PreviewView }) {
   const [error, setError] = useState<string | null>(null);
   const [audioIndex, setAudioIndex] = useState<number | null>(null);
   const [ended, setEnded] = useState(false);
+  const [checkingNext, setCheckingNext] = useState(false);
+  const [nextNote, setNextNote] = useState<string | null>(null);
   const playingNext = useRef(false);
   const navigate = useNavigate();
   const onError = useCallback((m: string | null) => setError(m), []);
   const onProgress = useCallback((p: PlaybackProgress) => setEnded(p.ended), []);
-  const playNext = useCallback(() => {
-    const next = view.next;
-    if (!next || playingNext.current) return;
-    playingNext.current = true;
-    void openNextEpisode(next, navigate).catch((err: unknown) => {
-      playingNext.current = false;
-      setEnded(false);
-      setError(err instanceof Error ? err.message : "Couldn't start the next episode.");
-    });
-  }, [view.next, navigate]);
+  const playNext = useCallback(
+    (option: Parameters<typeof openNextEpisode>[1]) => {
+      const options = view.next?.options ?? [];
+      if (playingNext.current) return;
+      playingNext.current = true;
+      setCheckingNext(Boolean(option.stream));
+      setNextNote(null);
+      void openNextEpisode(options, option, navigate)
+        .then((started) => {
+          if (started) return;
+          playingNext.current = false;
+          setCheckingNext(false);
+          setNextNote("Nobody is sharing a release of this episode right now.");
+        })
+        .catch((err: unknown) => {
+          playingNext.current = false;
+          setCheckingNext(false);
+          setEnded(false);
+          setError(err instanceof Error ? err.message : "Couldn't start the next episode.");
+        });
+    },
+    [view.next, navigate],
+  );
   const playback = view.playback;
   const file = view.files.find((f) => f.index === view.fileIndex) ?? null;
 
@@ -142,7 +157,11 @@ function Preview({ view }: { view: PreviewView }) {
           onProgress={onProgress}
           downloaded={view.stats?.done ? undefined : view.stats?.ranges}
           badge={<BufferHealthBadge stats={view.stats} />}
-          overlay={ended && view.next ? <UpNext next={view.next} onPlay={playNext} onCancel={() => setEnded(false)} /> : null}
+          overlay={
+            ended && view.next && view.next.options.length > 0 ? (
+              <UpNext next={view.next} onPlay={playNext} busy={checkingNext} note={nextNote} />
+            ) : null
+          }
         />
       ) : (
         <Waiting view={view} />

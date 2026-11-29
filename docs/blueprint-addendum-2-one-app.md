@@ -152,7 +152,8 @@ Progress:
   x64 (healthy, web app served, NVENC through the bundled FFmpeg).
 - **Data folder (decided):** per user (`%LOCALAPPDATA%\HiveLive`, `~/Library/Application Support/HiveLive`,
   `~/.local/share/hivelive`), not system-wide, so installing needs no admin rights and HiveLive runs as the person
-  who installed it. A machine-wide service can come later for headless boxes (Docker covers those today).
+  who installed it. No machine-wide service. A headless box uses Docker. On Linux, `loginctl enable-linger` keeps
+  that user's HiveLive running after they log out; it stays their process and their data folder.
 - **D2, installers — Windows done; macOS and Linux next (with D3, since they're built and tested on their own OS):**
   - Windows: Inno Setup 6 (`installer/windows/hivelive.iss`, built by `pnpm package --installer`), per user with no
     admin prompt, into `%LOCALAPPDATA%\Programs\HiveLive`; about 95 MB. Start menu "HiveLive" (`--background --open`)
@@ -178,6 +179,7 @@ Progress:
     login, output to the usual log) and then opens the browser with `--wait --open`. Not tested here (no Mac):
     the release workflow is its first build and smoke test.
   - Unsigned until Decision 5.
+- **Tray icon — Windows.** An installed HiveLive (a packaged build; not a checkout, and not Docker) adds the app icon to the notification area: the same amber hexagon and dark play triangle as `apps/web/public/favicon.svg`. **Open HiveLive** opens the browser; **Stop HiveLive** shuts it down the same way `--stop` does. The tray file is a 32-bit BMP `.ico` (`apps/server/assets/hivelive.ico`, from `scripts/icon.mjs`) because Windows Forms cannot load the PNG `.ico` the installers use. Linux and macOS still open HiveLive from the menu entry or the app. `HIVELIVE_TRAY=0` hides it; `HIVELIVE_TRAY=1` shows it in a checkout, for trying it out.
 - **D3, CI builds — done, not yet run in CI:** `.github/workflows/release.yml` (manual, or a `v*` tag): Windows x64,
   Linux x64/ARM64, macOS ARM64/Intel, each packaged with its installer, smoke-tested (`scripts/smoke-package.mjs`)
   and uploaded; a tag also drafts a release with `SHA256SUMS`. FFmpeg (`scripts/fetch-ffmpeg.mjs`,
@@ -238,8 +240,7 @@ These are the project owner's to make before the matching phase starts.
    definitions.
 3. **External clients.** Keep qBittorrent as the "advanced" option. Recommended: keep Transmission too until the
    built-in client has been out a release, then decide.
-4. **Desktop wrapper.** Recommended: background service + browser (like Jellyfin/Plex), with a small tray icon.
-   Electron is not needed: the UI is already a web app, and Electron would add ~150 MB.
+4. **Desktop wrapper.** Settled: background process + browser, with a tray icon on Windows (see Phase D). No Electron.
 5. **Code signing.** Unsigned installers trigger Windows SmartScreen and macOS Gatekeeper warnings. Signing needs a
    Windows code-signing certificate and an Apple Developer account (both paid, yearly). *Blocks a smooth Phase D.*
 6. **TMDB key.** Metadata needs a user-supplied TMDB key, which is the one remaining setup chore. Keep it optional

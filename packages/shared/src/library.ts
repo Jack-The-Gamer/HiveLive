@@ -145,19 +145,28 @@ export interface PlaybackInfo {
   support: PlaybackSupport;
   /** Where you left off (offered as "Resume"). */
   resume: ProgressView | null;
-  /** The next episode, for "Up next" at the end. One of `fileId` or `stream` is set. */
+  /** The next episode, for the list at the end. `options` is best first. */
   next: NextEpisodePlay | null;
 }
 
+/** One release of the next episode the player can start. */
+export interface NextEpisodeOption {
+  quality: Quality | null;
+  sizeBytes: number;
+  seeders: number;
+  /** A copy already in the library. */
+  fileId: string | null;
+  /** A torrent to play while it downloads, when this release is not in the library. */
+  stream: { infoHash: string; title: string; sizeBytes: number } | null;
+}
+
 /**
- * What auto-play starts when an episode ends. `fileId` is a copy already in the library.
- * `stream` is a torrent to play while it downloads, chosen when that release ranks higher and streaming is on.
+ * The next episode, and the releases that can play it, best first.
+ * The first option starts on its own if nobody picks one.
  */
 export interface NextEpisodePlay {
   seasonNumber: number;
   episodeNumber: number;
   title: string | null;
-  quality: Quality | null;
-  fileId: string | null;
-  stream: { infoHash: string; title: string; sizeBytes: number } | null;
+  options: NextEpisodeOption[];
 }

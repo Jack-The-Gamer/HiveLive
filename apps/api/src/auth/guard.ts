@@ -13,8 +13,8 @@ declare module "fastify" {
   }
 }
 
-export function toPublicUser(user: Pick<User, "id" | "username" | "role">): PublicUser {
-  return { id: user.id, username: user.username, role: user.role };
+export function toPublicUser(user: Pick<User, "id" | "username" | "role" | "totpSecret">): PublicUser {
+  return { id: user.id, username: user.username, role: user.role, totpEnabled: user.totpSecret != null };
 }
 
 export function createAuthGuards(prisma: PrismaClient, sessions: SessionStore) {
@@ -25,7 +25,7 @@ export function createAuthGuards(prisma: PrismaClient, sessions: SessionStore) {
     if (!session) return null;
     const user = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { id: true, username: true, role: true },
+      select: { id: true, username: true, role: true, totpSecret: true },
     });
     if (!user) {
       await sessions.destroy(token);

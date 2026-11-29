@@ -2,17 +2,29 @@
 
 ## Unreleased
 
+## 0.2.3 (2026-11-29)
+
 ### Search
 - A search for a film shows one entry, with each release listed under it. A show does the same, with seasons under the show and episodes under each season. Versions stay visible and sort by how many people are seeding and listing them. Resolution breaks a tie, and a low score never hides a release.
 
 ### Playback
-- When an episode ends and the next one starts on its own, HiveLive plays the release of that episode that ranks highest: the file you already have, or a listing other people are seeding, when streaming is turned on. A thin swarm does not replace a copy in the library.
+- When an episode ends, the player lists the releases that can play the next one, best first. The first starts after 10 seconds unless you pick another, pause auto-play, or leave the player. Just before it starts, that one torrent is looked up on the DHT and skipped when nobody is there. A thin swarm does not outrank a copy in the library, and a torrent nobody claims to be seeding is left off the list. A size that cannot be the claimed picture sorts down. A file that didn't match its claim is remembered on this install and sorts last next time.
+
+### Accounts
+- An account locks for 15 minutes after five wrong passwords or codes. Settings → People is where an admin adds and removes members, and can unlock an account or turn off its two-factor. Each person can turn on two-factor in Settings → Account. With `TRUST_PROXY=true`, `AUTH_PROXY_HEADER` (Authelia's `Remote-User`, Authentik's `X-authentik-username`) signs that person in.
+
+### Packaging
+- An installed HiveLive on Windows keeps an icon in the tray: the same amber hexagon as the app. Open HiveLive shows it in the browser, and Stop HiveLive shuts it down.
+- On Linux, `loginctl enable-linger` keeps that user's HiveLive running after they log out. The package prints the command; it does not turn linger on itself. There is still no machine-wide service.
 
 ### Download client
 - The built-in client can stop seeding after a ratio or a number of hours, cap how many torrents download at once, and ask the router to forward its port. A title shared to the people's library keeps seeding. Progress comes from the client as it happens.
 
 ### P2P index
-- Listings are signed with this install's key and the exchange is encrypted. A listing whose signature or metadata hash doesn't match is dropped. A seeder count is still the other install's own claim. There is no reward for sharing. Installs from 0.2.2 find each other on a different swarm and won't see these listings until they update.
+- Listings are signed with this install's key and the exchange is encrypted. A listing whose signature or metadata hash doesn't match is dropped. A seeder count is still how many installs say they are seeding, and how many still list it. This install keeps at most 8,000 listings and drops the ones last repeated longest ago. There is no reward for sharing.
+
+### Upgrading
+- Installs from 0.2.2 find each other on a different swarm and won't see these listings until they update. After updating, turn sharing on again under **Settings → P2P index** if it was on.
 
 ## 0.2.2 (2026-11-29)
 

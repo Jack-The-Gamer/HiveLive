@@ -70,11 +70,19 @@ declare module "webtorrent" {
     destroy(opts?: { destroyStore?: boolean }, cb?: (err?: Error) => void): void;
   }
 
+  export interface ClientDht {
+    lookup(infoHash: string, cb?: (err: Error | null) => void): void;
+    on(event: "peer", listener: (peer: { host: string; port: number }, infoHash: Uint8Array | string) => void): void;
+    removeListener(event: "peer", listener: (peer: { host: string; port: number }, infoHash: Uint8Array | string) => void): void;
+  }
+
   export default class WebTorrent extends EventEmitter {
     constructor(opts?: ClientOptions);
     torrentPort: number;
     torrents: Torrent[];
     destroyed: boolean;
+    /** Absent when the client was started without the DHT. */
+    dht?: ClientDht | false;
     add(torrentId: string | Uint8Array, opts?: AddOptions): Torrent;
     get(torrentId: string): Promise<Torrent | null>;
     /** Bytes per second for the whole client; -1 turns the limit off. */

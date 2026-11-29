@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { OWNED_RELEASE_SEEDERS, groupSearchResults, pickEpisodeRelease, versionConfidence } from "../src/media-entries.js";
+import {
+  claimedReleaseMismatch,
+  groupSearchResults,
+  orderEpisodeReleases,
+  OWNED_RELEASE_SEEDERS,
+  pickEpisodeRelease,
+  versionConfidence,
+} from "../src/media-entries.js";
+import type { EpisodeRelease } from "../src/media-entries.js";
 import type { SearchResult } from "../src/search.js";
 
 function result(patch: Partial<SearchResult> & Pick<SearchResult, "title" | "seeders">): SearchResult {
@@ -77,7 +85,7 @@ describe("pickEpisodeRelease", () => {
     seeders: OWNED_RELEASE_SEEDERS,
     listedBy: OWNED_RELEASE_SEEDERS,
   });
-  const remote = (quality: "720p" | "1080p" | "2160p", seeders: number, listedBy = seeders) => ({
+  const remote = (quality: "720p" | "1080p" | "2160p", seeders: number, listedBy = seeders): EpisodeRelease => ({
     fileId: null,
     infoHash: `hash-${quality}-${seeders}`,
     title: `Show S01E02 ${quality}`,
@@ -104,5 +112,29 @@ describe("pickEpisodeRelease", () => {
 
   it("starts nothing when the only releases have no seeders and no file", () => {
     expect(pickEpisodeRelease([remote("1080p", 0)])).toBeNull();
+  });
+
+  it("sorts a size that cannot be the claimed picture below one that fits, and a bad play last", () => {
+    const tiny = remote("1080p", 500);
+    tiny.sizeBytes = 50 * 1024 * 1024;
+    const fit = remote("720p", 2);
+    fit.sizeBytes = 700 * 1024 * 1024;
+    const bad = remote("1080p", 400);
+    bad.sortLast = true;
+    expect(orderEpisodeReleases([tiny, bad, fit]).map((release) => release.quality ?? release.infoHash)).toEqual(["720p", "1080p", "1080p"]);
+    expect(orderEpisodeReleases([tiny, bad, fit])[2]?.sortLast).toBe(true);
+  });
+
+  it("treats a real disagreement in picture size or runtime as a mismatch, and a missing measurement as none", () => {
+    expect(claimedReleaseMismatch({ quality: "1080p", runtimeSecs: null }, { height: 720, durationSecs: 2400 })).toBe(true);
+    expect(claimedReleaseMismatch({ quality: "1080p", runtimeSecs: 2400 }, { height: 1080, durationSecs: 2500 })).toBe(false);
+    expect(claimedReleaseMismatch({ quality: "1080p", runtimeSecs: 2400 }, { height: 1080, durationSecs: 600 })).toBe(true);
+    expect(claimedReleaseMismatch({ quality: "1080p", runtimeSecs: 2400 }, { height: null, durationSecs: null })).toBe(false);
+  });
+
+  it("lists every release that can play, best first, and leaves out an empty swarm", () => {
+    const ordered = orderEpisodeReleases([remote("2160p", 0, 12), owned("720p"), remote("1080p", 200)]);
+    expect(ordered.map((release) => release.infoHash ?? release.fileId)).toEqual(["hash-1080p-200", "file-1"]);
+    expect(pickEpisodeRelease(ordered)?.infoHash).toBe("hash-1080p-200");
   });
 });

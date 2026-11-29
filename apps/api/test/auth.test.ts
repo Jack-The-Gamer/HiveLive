@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { totpCode } from "@hivelive/shared/node";
 import { createTestContext, type TestContext } from "./helpers.js";
 
 const AUTH = "/api/v1/auth";
@@ -151,5 +152,106 @@ describe("login and logout", () => {
     const res = await attempt();
     expect(res.statusCode).toBe(429);
     expect(res.json().error.code).toBe("RATE_LIMITED");
+  });
+
+  it("locks the account after five wrong passwords, including a later correct one", async () => {
+    await setupAdmin();
+    for (let i = 0; i < 4; i++) {
+      const res = await ctx.app.inject({ method: "POST", url: `${AUTH}/login`, payload: { username: "admin", password: "nope" } });
+      expect(res.statusCode).toBe(401);
+    }
+    const locked = await ctx.app.inject({ method: "POST", url: `${AUTH}/login`, payload: { username: "admin", password: "nope" } });
+    expect(locked.statusCode).toBe(429);
+    expect(locked.json().error.code).toBe("ACCOUNT_LOCKED");
+    const still = await ctx.app.inject({
+      method: "POST",
+      url: `${AUTH}/login`,
+      payload: { username: "admin", password: admin.password },
+    });
+    expect(still.statusCode).toBe(429);
+  });
+
+  it("asks for a second code when two-factor is on", async () => {
+    const setup = await setupAdmin();
+    const cookies = { hl_session: sessionCookie(setup) };
+    const start = await ctx.app.inject({ method: "POST", url: `${AUTH}/totp/start`, cookies });
+    expect(start.statusCode).toBe(200);
+    const secret = start.json().secret as string;
+    const confirm = await ctx.app.inject({
+      method: "POST",
+      url: `${AUTH}/totp/confirm`,
+      cookies,
+      payload: { code: totpCode(secret) },
+    });
+    expect(confirm.statusCode).toBe(200);
+    const recovery = confirm.json().recoveryCodes as string[];
+    expect(recovery).toHaveLength(8);
+
+    const login = await ctx.app.inject({
+      method: "POST",
+      url: `${AUTH}/login`,
+      payload: { username: "admin", password: admin.password },
+    });
+    expect(login.json()).toEqual({ totpRequired: true });
+    const pending = login.cookies.find((c) => c.name === "hl_totp")?.value;
+    const done = await ctx.app.inject({
+      method: "POST",
+      url: `${AUTH}/login/totp`,
+      cookies: { hl_totp: pending! },
+      payload: { code: recovery[0] },
+    });
+    expect(done.statusCode).toBe(200);
+    expect(done.json().user.totpEnabled).toBe(true);
+    const again = await ctx.app.inject({
+      method: "POST",
+      url: `${AUTH}/login`,
+      payload: { username: "admin", password: admin.password },
+    });
+    const reused = await ctx.app.inject({
+      method: "POST",
+      url: `${AUTH}/login/totp`,
+      cookies: { hl_totp: again.cookies.find((c) => c.name === "hl_totp")!.value },
+      payload: { code: recovery[0] },
+    });
+    expect(reused.statusCode).toBe(401);
+  });
+});
+
+describe("accounts", () => {
+  it("lets an admin add a member, and keeps that member out of the list", async () => {
+    const setup = await setupAdmin();
+    const created = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/settings/users",
+      cookies: { hl_session: sessionCookie(setup) },
+      payload: { username: "Sam", password: "member-password" },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().user).toMatchObject({ username: "sam", role: "MEMBER" });
+    const member = await ctx.app.inject({
+      method: "POST",
+      url: `${AUTH}/login`,
+      payload: { username: "sam", password: "member-password" },
+    });
+    const denied = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/settings/users",
+      cookies: { hl_session: sessionCookie(member) },
+    });
+    expect(denied.statusCode).toBe(403);
+  });
+
+  it("signs in from a proxy header, and ignores the header when it isn't configured", async () => {
+    const proxied = await createTestContext({ env: { TRUST_PROXY: "true", AUTH_PROXY_HEADER: "Remote-User" } });
+    try {
+      await proxied.app.inject({ method: "POST", url: `${AUTH}/setup`, payload: admin });
+      const res = await proxied.app.inject({ method: "POST", url: `${AUTH}/proxy`, headers: { "remote-user": "Sam" } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().user).toMatchObject({ username: "sam", role: "MEMBER" });
+      const off = await ctx.app.inject({ method: "POST", url: `${AUTH}/proxy`, headers: { "remote-user": "Sam" } });
+      expect(off.statusCode).toBe(401);
+    } finally {
+      await proxied.close();
+    }
   });
 });

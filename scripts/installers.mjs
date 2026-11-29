@@ -112,6 +112,7 @@ function deb({ root, out, version }) {
       'if [ "$1" = "configure" ]; then',
       '  echo "HiveLive is installed. Open it from your apps menu, or run: hivelive"',
       '  echo "To start it at every login, as your own user: systemctl --user enable --now hivelive"',
+      '  echo "To keep that running after you log out: loginctl enable-linger \\"\\$USER\\""',
       '  if [ -n "$2" ]; then echo "Updated: restart a running HiveLive with: systemctl --user restart hivelive (or hivelive --stop, then start it)"; fi',
       "fi",
       "",

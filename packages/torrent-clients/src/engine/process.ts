@@ -325,6 +325,10 @@ export class EngineProcess implements EngineApi {
     if (this.child) await this.call("setLimits", limits);
   }
 
+  swarmPresent(infoHash: string): Promise<boolean> {
+    return this.call("swarmPresent", infoHash);
+  }
+
   async status(): Promise<EngineStatus> {
     if (this.child?.connected) return this.call("status");
     // Not running: nothing is open. Say what the connection looks like anyway (down: nothing could run).

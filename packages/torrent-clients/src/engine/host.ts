@@ -101,6 +101,7 @@ const METHODS = new Set([
   "resume",
   "remove",
   "setLimits",
+  "swarmPresent",
 ]);
 
 let closing: Promise<void> | null = null;

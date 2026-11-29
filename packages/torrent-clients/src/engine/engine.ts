@@ -100,6 +100,11 @@ export interface EngineApi {
   setMapPort(on: boolean): Promise<void>;
   /** Fires when a download's progress changes, at most about once a second. */
   onDownload(listener: (info: DownloadInfo) => void): () => void;
+  /**
+   * Whether the public DHT currently has any peer for this torrent. Peer addresses are discarded.
+   * True when this engine has no DHT, so a check it can't make doesn't skip playback.
+   */
+  swarmPresent(infoHash: string): Promise<boolean>;
   status(): Promise<EngineStatus>;
   close(): Promise<void>;
 }
@@ -713,6 +718,36 @@ export class TorrentEngine implements EngineApi {
         download.error = err.message;
       });
     }
+  }
+
+  async swarmPresent(infoHash: string): Promise<boolean> {
+    if (this.closed) return false;
+    if (this.suspendedFor) throw new TorrentEngineError("SUSPENDED", this.suspendedFor);
+    const hash = infoHash.toLowerCase();
+    const client = await this.wt();
+    const held = client.torrents.find((torrent) => torrent.infoHash === hash);
+    if (held && held.numPeers > 0) return true;
+    const dht = client.dht;
+    if (!dht) return true;
+    return await new Promise<boolean>((resolve) => {
+      let found = false;
+      let settled = false;
+      const finish = (present: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        dht.removeListener("peer", onPeer);
+        resolve(present);
+      };
+      // The address is only used to notice that someone exists. It is not kept.
+      const onPeer = (_peer: { host: string; port: number }, fromHash: Uint8Array | string) => {
+        const got = typeof fromHash === "string" ? fromHash.toLowerCase() : Buffer.from(fromHash).toString("hex");
+        if (got === hash) found = true;
+      };
+      const timer = setTimeout(() => finish(found), 8_000);
+      dht.on("peer", onPeer);
+      dht.lookup(hash, () => finish(found));
+    });
   }
 
   async status(): Promise<EngineStatus> {

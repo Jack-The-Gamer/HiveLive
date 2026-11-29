@@ -50,6 +50,8 @@ export interface EpisodeRelease {
   quality: Quality | null;
   seeders: number;
   listedBy?: number;
+  /** This install already played it and the file didn't match. Stays listed, sorted last. */
+  sortLast?: boolean;
 }
 
 /**
@@ -63,34 +65,97 @@ export function versionConfidence(result: SearchResult): number {
   return Math.log2(1 + seeding) + 0.5 * Math.log2(1 + listed) + quality;
 }
 
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+
+/** A single video of this picture size. A season pack may be this many times larger. */
+const SIZE_RANGE: Record<Quality, [number, number]> = {
+  "480p": [80 * MB, 3 * GB],
+  "720p": [200 * MB, 8 * GB],
+  "1080p": [400 * MB, 20 * GB],
+  "2160p": [2 * GB, 80 * GB],
+};
+
 /**
- * The release auto-play should start. A torrent nobody is seeding is skipped. A library file wins a tie,
+ * Whether `sizeBytes` can be one video (or a season pack) of `quality`. Unknown quality is left alone.
+ * A 50 MB file marked 1080p, or an 80 GB file marked 480p, does not fit. It stays listed and sorts down.
+ */
+export function sizeFitsQuality(sizeBytes: number, quality: Quality | null, title = ""): boolean {
+  if (!quality || sizeBytes <= 0) return true;
+  const [min, max] = SIZE_RANGE[quality];
+  const parsed = title ? parseRelease(title) : null;
+  const copies =
+    !parsed || parsed.season == null ? 1 : parsed.episodes.length > 1 ? parsed.episodes.length : parsed.episodes.length === 0 ? 8 : 1;
+  return sizeBytes >= min && sizeBytes <= max * copies;
+}
+
+/** The picture size a probed height belongs to. */
+export function qualityFromHeight(height: number): Quality {
+  if (height >= 1600) return "2160p";
+  if (height >= 900) return "1080p";
+  if (height >= 600) return "720p";
+  return "480p";
+}
+
+/**
+ * True when the file that actually played doesn't match what the listing claimed.
+ * Missing measurements are not a mismatch: only a real disagreement is.
+ */
+export function claimedReleaseMismatch(
+  claimed: { quality: Quality | null; runtimeSecs: number | null },
+  actual: { height: number | null; durationSecs: number | null },
+): boolean {
+  if (claimed.quality && actual.height != null && actual.height > 0 && qualityFromHeight(actual.height) !== claimed.quality) return true;
+  if (claimed.runtimeSecs && claimed.runtimeSecs > 0 && actual.durationSecs && actual.durationSecs > 0) {
+    const slack = Math.max(180, claimed.runtimeSecs * 0.25);
+    if (Math.abs(actual.durationSecs - claimed.runtimeSecs) > slack) return true;
+  }
+  return false;
+}
+
+/** 0 is the front of the list. A bad play is behind a size that doesn't fit, which is behind the rest. */
+function rankPenalty(sortLast: boolean | undefined, sizeBytes: number, quality: Quality | null, title: string): number {
+  return (sortLast ? 2 : 0) + (sizeFitsQuality(sizeBytes, quality, title) ? 0 : 1);
+}
+
+function releaseScore(release: EpisodeRelease): number {
+  return versionConfidence({
+    id: release.fileId ?? release.infoHash ?? release.title,
+    title: release.title,
+    sizeBytes: release.sizeBytes,
+    seeders: release.seeders,
+    leechers: 0,
+    indexerName: "",
+    publishedAt: null,
+    quality: release.quality,
+    infoHash: release.infoHash,
+    magnetUri: null,
+    listedBy: release.listedBy,
+  });
+}
+
+/**
+ * Releases that can play, best first. A torrent nobody is seeding is left out. A library file wins a tie,
  * because it can play immediately.
  */
+export function orderEpisodeReleases(releases: EpisodeRelease[]): EpisodeRelease[] {
+  return releases
+    .map((release, index) => ({ release, index }))
+    .filter(({ release }) => Boolean(release.fileId) || Boolean(release.infoHash && release.seeders > 0))
+    .sort(
+      (a, b) =>
+        rankPenalty(a.release.sortLast, a.release.sizeBytes, a.release.quality, a.release.title) -
+          rankPenalty(b.release.sortLast, b.release.sizeBytes, b.release.quality, b.release.title) ||
+        releaseScore(b.release) - releaseScore(a.release) ||
+        Number(Boolean(b.release.fileId)) - Number(Boolean(a.release.fileId)) ||
+        a.index - b.index,
+    )
+    .map(({ release }) => release);
+}
+
+/** The release auto-play should start: the first of `orderEpisodeReleases`. */
 export function pickEpisodeRelease(releases: EpisodeRelease[]): EpisodeRelease | null {
-  let best: EpisodeRelease | null = null;
-  let score = -Infinity;
-  for (const release of releases) {
-    if (!release.fileId && !(release.infoHash && release.seeders > 0)) continue;
-    const next = versionConfidence({
-      id: release.fileId ?? release.infoHash ?? release.title,
-      title: release.title,
-      sizeBytes: release.sizeBytes,
-      seeders: release.seeders,
-      leechers: 0,
-      indexerName: "",
-      publishedAt: null,
-      quality: release.quality,
-      infoHash: release.infoHash,
-      magnetUri: null,
-      listedBy: release.listedBy,
-    });
-    if (next > score || (next === score && release.fileId && !best?.fileId)) {
-      best = release;
-      score = next;
-    }
-  }
-  return best;
+  return orderEpisodeReleases(releases)[0] ?? null;
 }
 
 /** Every release on an entry, films and shows alike. */
@@ -118,7 +183,10 @@ export function groupSearchResults(results: SearchResult[], sort: SearchSort = "
       if (byAge !== 0) return byAge;
     }
     if (sort === "relevance") return 0;
-    return versionConfidence(b) - versionConfidence(a);
+    return (
+      rankPenalty(a.sortLast, a.sizeBytes, a.quality, a.title) - rankPenalty(b.sortLast, b.sizeBytes, b.quality, b.title) ||
+      versionConfidence(b) - versionConfidence(a)
+    );
   };
 
   const entries = [...groups.entries()].map(([key, group]) => {

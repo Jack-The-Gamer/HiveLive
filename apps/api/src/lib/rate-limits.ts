@@ -10,6 +10,8 @@ export const RATE_LIMITS = {
   addDownload: { max: 30, timeWindow: "1 minute" },
   subtitleProvider: { max: 20, timeWindow: "1 minute" },
   startPreview: { max: 10, timeWindow: "1 minute" },
+  /** One DHT lookup for a release that is about to play. */
+  swarmCheck: { max: 30, timeWindow: "1 minute" },
   startConversion: { max: 60, timeWindow: "1 minute" },
   /** Saving or testing a webhook. */
   webhook: { max: 10, timeWindow: "1 minute" },

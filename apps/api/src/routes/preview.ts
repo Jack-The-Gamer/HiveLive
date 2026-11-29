@@ -6,6 +6,7 @@ import {
   previewFileSchema,
   previewSettingsSchema,
   startPreviewSchema,
+  swarmCheckSchema,
 } from "@hivelive/shared";
 import type { RouteDeps } from "../app.js";
 import { limit } from "../lib/rate-limits.js";
@@ -31,6 +32,11 @@ export const previewRoutes: FastifyPluginAsync<RouteDeps> = async (app, { previe
   app.post("/", limit("startPreview"), async (req, reply) => {
     const body = startPreviewSchema.parse(req.body);
     return reply.code(201).send(await previews.start(req.user!.id, body));
+  });
+
+  app.post("/swarm", limit("swarmCheck"), async (req) => {
+    const { infoHash } = swarmCheckSchema.parse(req.body);
+    return previews.swarmPresent(infoHash);
   });
 
   app.get<IdParams>("/:id", (req) => {

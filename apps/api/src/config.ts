@@ -14,6 +14,16 @@ const envSchema = z.object({
   SESSION_TTL_DAYS: z.coerce.number().positive().default(30),
   /** Set when the API sits behind a reverse proxy (Docker setup), so client IPs come from X-Forwarded-For. */
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
+  /**
+   * Header a trusted proxy sets to the signed-in username (Authelia: Remote-User, Authentik:
+   * X-authentik-username). Empty: password sign-in only. Honored only when TRUST_PROXY is true, and the proxy
+   * must strip any value the browser sent.
+   */
+  AUTH_PROXY_HEADER: z
+    .string()
+    .trim()
+    .default("")
+    .refine((v) => v === "" || /^[A-Za-z0-9-]+$/.test(v), "AUTH_PROXY_HEADER must be a header name"),
   MAX_TRANSCODES: z.coerce.number().int().min(1).max(32).default(3),
   /** Video conversion on the GPU: "auto" finds one; "none" always uses the CPU; or name nvenc, qsv, vaapi, videotoolbox, amf. */
   HW_ACCEL: z.enum(["auto", "none", "nvenc", "qsv", "vaapi", "videotoolbox", "amf"]).default("auto"),
@@ -53,6 +63,8 @@ export interface Config {
   sessionTtlSeconds: number;
   /** Trust X-Forwarded-For (only safe when the API isn't directly reachable). */
   trustProxy: boolean;
+  /** Header carrying the proxy's username, or null when proxy sign-in is off. */
+  authProxyHeader: string | null;
   /** 32-byte key for encrypting stored credentials. */
   masterKey: Buffer;
   /**
@@ -105,6 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionCookieSecure: e.SESSION_COOKIE_SECURE ? e.SESSION_COOKIE_SECURE === "true" : e.NODE_ENV === "production",
     sessionTtlSeconds: Math.round(e.SESSION_TTL_DAYS * 86_400),
     trustProxy: e.TRUST_PROXY === "true",
+    authProxyHeader: e.TRUST_PROXY === "true" && e.AUTH_PROXY_HEADER ? e.AUTH_PROXY_HEADER : null,
     masterKey: Buffer.from(e.HIVELIVE_MASTER_KEY, "base64"),
     mediaRoot: resolveMediaRoot(env),
     mediaRootLocked: Boolean(env.MEDIA_ROOT),

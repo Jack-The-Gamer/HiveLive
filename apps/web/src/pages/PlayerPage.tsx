@@ -67,6 +67,8 @@ function Player({ info, fromStart }: { info: PlaybackInfo; fromStart: boolean })
   // Picked once: later saves shouldn't move the start point.
   const [resumedAt, setResumedAt] = useState(() => (!fromStart && isResumable(info.resume) ? info.resume!.positionSecs : 0));
   const [ended, setEnded] = useState(false);
+  const [checkingNext, setCheckingNext] = useState(false);
+  const [nextNote, setNextNote] = useState<string | null>(null);
   const onProgress = useCallback(
     (p: PlaybackProgress) => {
       void api.watch.saveProgress(file.id, { positionSecs: p.positionSecs, durationSecs: p.durationSecs });
@@ -75,16 +77,29 @@ function Player({ info, fromStart }: { info: PlaybackInfo; fromStart: boolean })
     [file.id],
   );
   const playingNext = useRef(false);
-  const playNext = useCallback(() => {
-    const next = info.next;
-    if (!next || playingNext.current) return;
-    playingNext.current = true;
-    void openNextEpisode(next, navigate).catch((err: unknown) => {
-      playingNext.current = false;
-      setEnded(false);
-      setError(err instanceof Error ? err.message : "Couldn't start the next episode.");
-    });
-  }, [info.next, navigate]);
+  const playNext = useCallback(
+    (option: Parameters<typeof openNextEpisode>[1]) => {
+      const options = info.next?.options ?? [];
+      if (playingNext.current) return;
+      playingNext.current = true;
+      setCheckingNext(Boolean(option.stream));
+      setNextNote(null);
+      void openNextEpisode(options, option, navigate)
+        .then((started) => {
+          if (started) return;
+          playingNext.current = false;
+          setCheckingNext(false);
+          setNextNote("Nobody is sharing a release of this episode right now.");
+        })
+        .catch((err: unknown) => {
+          playingNext.current = false;
+          setCheckingNext(false);
+          setEnded(false);
+          setError(err instanceof Error ? err.message : "Couldn't start the next episode.");
+        });
+    },
+    [info.next, navigate],
+  );
   const source = useMemo<PlayableSource>(
     () => ({
       key: file.id,
@@ -126,7 +141,11 @@ function Player({ info, fromStart }: { info: PlaybackInfo; fromStart: boolean })
         audioIndex={audioIndex}
         onError={onError}
         onProgress={onProgress}
-        overlay={ended && info.next ? <UpNext next={info.next} onPlay={playNext} onCancel={() => setEnded(false)} /> : null}
+        overlay={
+          ended && info.next && info.next.options.length > 0 ? (
+            <UpNext next={info.next} onPlay={playNext} busy={checkingNext} note={nextNote} />
+          ) : null
+        }
       />
 
       {resumedAt > 0 && (

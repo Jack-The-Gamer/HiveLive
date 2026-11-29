@@ -115,9 +115,16 @@ VPN-bound torrent engine.
 - Packages that run install scripts must be allowed in `onlyBuiltDependencies`.
 - No telemetry or analytics packages (blueprint §12).
 
-## Not covered yet
+## Accounts
 
-- Two-factor sign-in, and sign-in through an existing identity proxy (Authelia/Authentik), from blueprint §12.
-- User management in the UI (adding members is planned with the settings for users).
-- A lockout per account. Sign-in is limited per IP, so guessing from many IPs at once is only slowed by
-  argon2.
+- **Two-factor.** Optional, per account. Settings → Account shows a key for an authenticator app (SHA-1, 6 digits,
+  30 seconds) and eight one-time recovery codes. The secret is encrypted with the master key. An admin can turn
+  another account's two-factor off from Settings → People when a phone is lost.
+- **Lockout.** Five wrong passwords or codes lock that account for 15 minutes (`ACCOUNT_LOCKED`), on top of the
+  per-IP limit. A wrong username still looks like a wrong password. An admin can unlock early.
+- **People.** An admin adds and removes members in Settings → People. Members can't change server settings. The
+  last admin can't be removed, and you can't remove yourself.
+- **Proxy sign-in.** With `TRUST_PROXY=true` and `AUTH_PROXY_HEADER` set (`Remote-User` for Authelia,
+  `X-authentik-username` for Authentik), `POST /api/v1/auth/proxy` signs in that username, creating a member the
+  first time. The proxy must strip any value the browser sent. HiveLive's own two-factor is skipped, because the
+  proxy already authenticated them. Create the admin in HiveLive first; the header can't do that.

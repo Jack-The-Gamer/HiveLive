@@ -10,7 +10,9 @@ const PUBLIC = new Set([
   "GET /api/v1/auth/status",
   "POST /api/v1/auth/setup",
   "POST /api/v1/auth/login",
+  "POST /api/v1/auth/login/totp",
   "POST /api/v1/auth/logout",
+  "POST /api/v1/auth/proxy",
 ]);
 
 let ctx: TestContext;
@@ -72,6 +74,7 @@ describe("route guards", () => {
         "DELETE /api/v1/settings/metadata",
         "DELETE /api/v1/settings/plugins/:id",
         "DELETE /api/v1/settings/subtitles",
+        "DELETE /api/v1/settings/users/:id",
         "GET /api/v1/library/:id/match",
         "GET /api/v1/settings/download-client",
         "GET /api/v1/settings/download-client/network",
@@ -85,6 +88,7 @@ describe("route guards", () => {
         "GET /api/v1/settings/preview",
         "GET /api/v1/settings/subtitles",
         "GET /api/v1/settings/updates",
+        "GET /api/v1/settings/users",
         "PATCH /api/v1/settings/indexers/:id",
         "POST /api/v1/library/:id/match",
         "POST /api/v1/library/:id/refresh",
@@ -100,6 +104,9 @@ describe("route guards", () => {
         "POST /api/v1/settings/p2p-index/sync",
         "POST /api/v1/settings/plugins",
         "POST /api/v1/settings/updates/check",
+        "POST /api/v1/settings/users",
+        "POST /api/v1/settings/users/:id/totp/disable",
+        "POST /api/v1/settings/users/:id/unlock",
         "PUT /api/v1/settings/download-client",
         "PUT /api/v1/settings/download-client/network",
         "PUT /api/v1/settings/library",

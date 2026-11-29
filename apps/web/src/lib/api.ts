@@ -28,7 +28,11 @@ import {
   type IndexerView,
   type LibraryItemDetail,
   type LibraryItemSummary,
+  type AccountSummary,
+  type CreateUserRequest,
+  type DisableTotpRequest,
   type LoginRequest,
+  type LoginResult,
   type MetadataCandidate,
   type MetadataProvider,
   type MetadataSettingsView,
@@ -119,9 +123,19 @@ function signedIn<T extends { user: PublicUser }>(res: T): T {
 export const api = {
   authStatus: () => request<AuthStatus>("GET", "/auth/status"),
   me: () => request<{ user: PublicUser }>("GET", "/auth/me"),
-  login: (input: LoginRequest) => request<{ user: PublicUser }>("POST", "/auth/login", input).then(signedIn),
+  login: (input: LoginRequest) =>
+    request<LoginResult>("POST", "/auth/login", input).then((res) => ("user" in res ? signedIn(res) : res)),
+  loginTotp: (code: string) => request<{ user: PublicUser }>("POST", "/auth/login/totp", { code }).then(signedIn),
   setup: (input: SetupRequest) => request<{ user: PublicUser }>("POST", "/auth/setup", input).then(signedIn),
   logout: signOut,
+  totpStart: () => request<{ secret: string; uri: string }>("POST", "/auth/totp/start"),
+  totpConfirm: (code: string) => request<{ recoveryCodes: string[] }>("POST", "/auth/totp/confirm", { code }),
+  totpDisable: (input: DisableTotpRequest) => request<{ totpEnabled: boolean }>("POST", "/auth/totp/disable", input),
+  users: () => request<{ users: AccountSummary[] }>("GET", "/settings/users"),
+  createUser: (input: CreateUserRequest) => request<{ user: AccountSummary }>("POST", "/settings/users", input),
+  deleteUser: (id: string) => request<void>("DELETE", `/settings/users/${id}`),
+  unlockUser: (id: string) => request<{ locked: boolean }>("POST", `/settings/users/${id}/unlock`),
+  disableUserTotp: (id: string) => request<{ totpEnabled: boolean }>("POST", `/settings/users/${id}/totp/disable`),
 
   search: (query: URLSearchParams) => request<SearchResponse>("GET", `/search?${query}`),
 
@@ -237,6 +251,8 @@ export const api = {
     support: () => request<PreviewSupport>("GET", "/stream/preview/support"),
     start: (body: { resultId: string } | { infoHash: string; title: string; sizeBytes: number }) =>
       request<PreviewView>("POST", "/stream/preview", body),
+    /** Whether anyone is sharing this torrent. The server drops the addresses. */
+    swarm: (infoHash: string) => request<{ present: boolean }>("POST", "/stream/preview/swarm", { infoHash }),
     get: (id: string, caps: BrowserCaps) => request<PreviewView>("GET", `/stream/preview/${id}?${capsToQuery(caps)}`),
     selectFile: (id: string, fileIndex: number) => request<PreviewView>("PUT", `/stream/preview/${id}/file`, { fileIndex }),
     createSession: (id: string, caps: BrowserCaps, opts: { startSecs: number; audioIndex: number | null }) =>

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { KeyValueStore } from "@hivelive/runtime";
-import type { IndexerConfig, PrismaClient } from "@hivelive/db";
+import { loadBadPlays, type IndexerConfig, type PrismaClient } from "@hivelive/db";
 import {
   builtInAdapters,
   IndexerError,
@@ -95,7 +95,7 @@ function preferResult(existing: StoredResult, incoming: StoredResult): StoredRes
   return incoming.seeders > existing.seeders ? incoming : existing;
 }
 
-function toPublic(r: StoredResult): SearchResult {
+function toPublic(r: StoredResult, bad: Set<string>): SearchResult {
   return {
     id: r.id,
     title: r.title,
@@ -108,6 +108,7 @@ function toPublic(r: StoredResult): SearchResult {
     infoHash: r.infoHash,
     magnetUri: r.magnetUri,
     listedBy: r.listedBy,
+    ...(r.infoHash && bad.has(r.infoHash.toLowerCase()) ? { sortLast: true } : {}),
   };
 }
 
@@ -250,7 +251,8 @@ export class IndexerService {
   async search(params: SearchParams): Promise<SearchResponse> {
     const { results, indexers, cached } = await this.combined(params.q, params.type);
     const filtered = applySearchFilters([...results], params).slice(0, MAX_RESULTS);
-    return { results: filtered.map(toPublic), totalBeforeFilters: results.length, indexers, cached };
+    const bad = await loadBadPlays(this.deps.prisma);
+    return { results: filtered.map((result) => toPublic(result, bad)), totalBeforeFilters: results.length, indexers, cached };
   }
 
   /** Full (unfiltered) result set for a query, from cache when possible. */

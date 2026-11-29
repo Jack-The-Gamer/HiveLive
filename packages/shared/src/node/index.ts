@@ -15,3 +15,4 @@ export { movieHash } from "./movie-hash.js";
 export { metadataHash, sealP2pEntry } from "./p2p-index.js";
 export { announceFromPeer, createIndexIdentity, identityFromPkcs8, IndexChannel, type IndexIdentity } from "./p2p-channel.js";
 export { checkWebhookUrl, sendWebhook, WebhookError } from "./webhook.js";
+export { generateTotpSecret, totpCode, totpUri, verifyTotp } from "./totp.js";

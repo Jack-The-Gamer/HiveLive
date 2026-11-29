@@ -6,6 +6,7 @@ import {
   P2P_PEER_TTL_MS,
   P2P_SETTINGS_KEY,
   P2P_STATUS_KEY,
+  P2P_STORED_CAP,
   p2pStoredSettingsSchema,
   p2pStoredStatusSchema,
   type P2pHit,
@@ -35,6 +36,49 @@ export async function replacePeerEntries(prisma: PrismaClient, peerId: string, e
     },
     { timeout: 30_000 },
   );
+  await trimStoredEntries(prisma);
+}
+
+const BAD_PLAYS_KEY = "p2p-bad-plays";
+const BAD_PLAYS_CAP = 200;
+
+/** Infohashes this install played that didn't match the listing. Local only. */
+export async function loadBadPlays(prisma: PrismaClient): Promise<Set<string>> {
+  const row = await prisma.appSetting.findUnique({ where: { key: BAD_PLAYS_KEY } });
+  const value = row?.value as { infoHashes?: unknown } | null;
+  const list = Array.isArray(value?.infoHashes) ? value.infoHashes : [];
+  return new Set(list.filter((hash): hash is string => typeof hash === "string").map((hash) => hash.toLowerCase()));
+}
+
+/** Remembers one infohash here. The oldest memories are dropped past the cap. Nothing is published. */
+export async function rememberBadPlay(prisma: PrismaClient, infoHash: string): Promise<void> {
+  const hashes = [...(await loadBadPlays(prisma))];
+  const id = infoHash.toLowerCase();
+  if (hashes.includes(id)) return;
+  hashes.push(id);
+  const kept = hashes.slice(-BAD_PLAYS_CAP);
+  await prisma.appSetting.upsert({
+    where: { key: BAD_PLAYS_KEY },
+    create: { key: BAD_PLAYS_KEY, value: { infoHashes: kept } },
+    update: { value: { infoHashes: kept } },
+  });
+}
+
+/**
+ * Keeps at most `cap` listings. The ones whose newest announcement is oldest go first,
+ * so a listing that already expired is dropped before one still being repeated.
+ */
+export async function trimStoredEntries(prisma: PrismaClient, cap = P2P_STORED_CAP): Promise<void> {
+  const count = await prisma.p2pEntry.count();
+  if (count <= cap) return;
+  const oldest = await prisma.$queryRaw<{ infoHash: string }[]>`
+    SELECT "infoHash" FROM "P2pAnnouncement"
+    GROUP BY "infoHash"
+    ORDER BY MAX("lastSeen") ASC
+    LIMIT ${count - cap}
+  `;
+  if (oldest.length === 0) return;
+  await prisma.p2pEntry.deleteMany({ where: { infoHash: { in: oldest.map((row) => row.infoHash) } } });
 }
 
 /** Titles whose normalized text contains every word. Seeders are peers seeding; listedBy counts every peer who still lists it. */

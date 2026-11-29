@@ -1,6 +1,7 @@
 // HiveLive's app icon (the shapes of apps/web/public/favicon.svg: an amber hexagon with a dark play triangle),
 // drawn without any image library: anti-aliased polygons → PNG → a Windows .ico holding several sizes.
 //   node scripts/icon.mjs out.ico     (scripts/package.mjs uses writeIco directly)
+//   node scripts/icon.mjs out.ico apps/server/assets/hivelive.ico   (also the BMP icon the tray loads)
 import { writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 
@@ -78,9 +79,37 @@ export function png(size) {
   ]);
 }
 
-/** A .ico with PNG images at the usual sizes (PNG entries work in Windows Vista and later). */
-export function writeIco(path, sizes = [16, 32, 48, 256]) {
-  const images = sizes.map(png);
+/**
+ * A .ico of 32-bit BMP images. Windows Forms (the tray icon) cannot load the PNG images writeIco uses;
+ * Explorer and the installers can, and those stay PNG so the large sizes stay small.
+ */
+export function bmpIco(sizes = [16, 32, 48]) {
+  const images = sizes.map((size) => {
+    const px = render(size);
+    const header = Buffer.alloc(40);
+    header.writeUInt32LE(40, 0);
+    header.writeInt32LE(size, 4);
+    header.writeInt32LE(size * 2, 8); // XOR bitmap plus the AND mask
+    header.writeUInt16LE(1, 12);
+    header.writeUInt16LE(32, 14);
+    const xor = Buffer.alloc(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const s = ((size - 1 - y) * size + x) * 4;
+        const d = (y * size + x) * 4;
+        xor[d] = px[s + 2];
+        xor[d + 1] = px[s + 1];
+        xor[d + 2] = px[s];
+        xor[d + 3] = px[s + 3];
+      }
+    }
+    const row = Math.ceil(size / 32) * 4;
+    return Buffer.concat([header, xor, Buffer.alloc(row * size)]);
+  });
+  return icoFile(sizes, images);
+}
+
+function icoFile(sizes, images) {
   const header = Buffer.alloc(6 + 16 * sizes.length);
   header.writeUInt16LE(0, 0);
   header.writeUInt16LE(1, 2);
@@ -96,7 +125,16 @@ export function writeIco(path, sizes = [16, 32, 48, 256]) {
     header.writeUInt32LE(offset, e + 12);
     offset += images[i].length;
   });
-  writeFileSync(path, Buffer.concat([header, ...images]));
+  return Buffer.concat([header, ...images]);
+}
+
+/** A .ico with PNG images at the usual sizes (PNG entries work in Windows Vista and later). */
+export function writeIco(path, sizes = [16, 32, 48, 256]) {
+  writeFileSync(path, icoFile(sizes, sizes.map(png)));
+}
+
+export function writeBmpIco(path, sizes = [16, 32, 48]) {
+  writeFileSync(path, bmpIco(sizes));
 }
 
 /** A macOS .icns with PNG images (ic07–ic10: 128, 256, 512 and 1024 px, the last for 512@2x). */
@@ -121,4 +159,5 @@ export function writeIcns(path) {
 
 if (import.meta.url ===`file://${process.argv[1]?.replace(/\\/g, "/").replace(/^(?=[A-Za-z]:)/, "/")}`) {
   writeIco(process.argv[2] ?? "hivelive.ico");
+  if (process.argv[3]) writeBmpIco(process.argv[3]);
 }

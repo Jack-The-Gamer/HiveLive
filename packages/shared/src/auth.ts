@@ -33,11 +33,54 @@ export const loginRequestSchema = z.object({
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
+/** Wrong passwords and wrong codes before the account locks, and how long it stays locked. */
+export const SIGN_IN_ATTEMPTS = 5;
+export const SIGN_IN_LOCK_MINUTES = 15;
+
+/** A code from an authenticator app, or a recovery code. */
+export const totpCodeSchema = z.object({
+  code: z.string().trim().min(1, "Enter the code"),
+});
+export type TotpCodeRequest = z.infer<typeof totpCodeSchema>;
+
+/** Turning two-factor off needs the password and a current code. */
+export const disableTotpSchema = z.object({
+  password: z.string().min(1, "Enter your password"),
+  code: z.string().trim().min(1, "Enter the code"),
+});
+export type DisableTotpRequest = z.infer<typeof disableTotpSchema>;
+
+/** An admin adds a member. */
+export const createUserSchema = z.object({
+  username: usernameSchema,
+  password: passwordSchema,
+});
+export type CreateUserRequest = z.infer<typeof createUserSchema>;
+
 /** The only user shape that ever leaves the API. */
 export interface PublicUser {
   id: string;
   username: string;
   role: Role;
+  /** This account asks for a second code at sign-in. */
+  totpEnabled: boolean;
+}
+
+/** Password matched an account that still wants a second code. No session yet. */
+export interface TotpChallenge {
+  totpRequired: true;
+}
+
+export type LoginResult = { user: PublicUser } | TotpChallenge;
+
+/** One row in Settings → People. */
+export interface AccountSummary {
+  id: string;
+  username: string;
+  role: Role;
+  totpEnabled: boolean;
+  /** Sign-in is refused until the lock expires. */
+  locked: boolean;
 }
 
 export interface AuthStatus {

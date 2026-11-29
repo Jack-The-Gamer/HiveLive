@@ -57,7 +57,7 @@ export interface PreviewView {
   directUrl: string | null;
   /** Set once "Add to library" handed the torrent to the download client. */
   downloadId: string | null;
-  /** The next episode auto-play would start, when this torrent is one episode of a show. */
+  /** The next episode, when this torrent is one episode of a show. Options are best first. */
   next: NextEpisodePlay | null;
 }
 
@@ -76,6 +76,7 @@ export const startPreviewSchema = z.union([
   }),
 ]);
 export const previewFileSchema = z.object({ fileIndex: z.number().int().min(0) });
+export const swarmCheckSchema = z.object({ infoHash: z.string().regex(/^[a-fA-F0-9]{40}$/) });
 
 export interface PreviewSettingsView {
   enabled: boolean;

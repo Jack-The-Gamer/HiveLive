@@ -1,14 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { extname } from "node:path";
 import type { FastifyBaseLogger } from "fastify";
-import type { Prisma, PrismaClient } from "@hivelive/db";
+import { rememberBadPlay, type Prisma, type PrismaClient } from "@hivelive/db";
 import { ffmpegStatus, probeFile } from "@hivelive/media";
 import { TorrentEngineError, type EngineApi, type RangeResponse } from "@hivelive/torrent-clients/engine";
 import {
   API_PREFIX,
   P2P_INDEX_NAME,
+  claimedReleaseMismatch,
   decidePlayback,
   magnetFor,
+  parseQuality,
+  parseRelease,
   playabilityOf,
   type BrowserCaps,
   type NextEpisodePlay,
@@ -242,6 +245,34 @@ export class PreviewService {
     }
     s.probes.set(fileIndex, probe);
     s.state = "ready";
+    if (probe && s.infoHash) await this.noteIfMismatch(s, probe).catch(() => {});
+  }
+
+  /** A file that isn't what the listing claimed is remembered here, and sorts last next time. */
+  private async noteIfMismatch(s: Session, probe: MediaProbe): Promise<void> {
+    const infoHash = s.infoHash;
+    if (!infoHash) return;
+    const quality = s.result.quality ?? parseQuality(s.result.title) ?? parseQuality(s.files.find((f) => f.index === s.fileIndex)?.name ?? "");
+    const parsed = parseRelease(s.result.title);
+    const item = await this.deps.prisma.libraryItem.findFirst({
+      where: { title: { equals: parsed.title, mode: "insensitive" } },
+      select: { runtimeMins: true },
+    });
+    const mismatch = claimedReleaseMismatch(
+      { quality, runtimeSecs: item?.runtimeMins ? item.runtimeMins * 60 : null },
+      { height: probe.video?.height ?? null, durationSecs: probe.durationSecs },
+    );
+    if (mismatch) await rememberBadPlay(this.deps.prisma, infoHash);
+  }
+
+  /** Whether the DHT has anyone for this torrent. Addresses from the lookup are not kept. */
+  async swarmPresent(infoHash: string): Promise<{ present: boolean }> {
+    try {
+      return { present: await this.deps.engine.swarmPresent(infoHash.toLowerCase()) };
+    } catch (err) {
+      if (err instanceof TorrentEngineError && err.code === "SUSPENDED") throw new HttpError(409, "SUSPENDED", err.message);
+      throw err;
+    }
   }
 
   private get(id: string, userId: string): Session {

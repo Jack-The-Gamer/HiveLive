@@ -41,6 +41,11 @@ export interface SearchResult {
    * Absent for an indexer result, where only the swarm size is known.
    */
   listedBy?: number;
+  /**
+   * This install played the file and it didn't match the claimed picture or runtime.
+   * It stays in the list and sorts last. Nothing about that is sent to anyone else.
+   */
+  sortLast?: boolean;
 }
 
 export interface IndexerSearchStatus {

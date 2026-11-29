@@ -3,7 +3,7 @@
 Self-hosted media manager: search your own indexers, stream, and keep a clean library with metadata.
 Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/blueprint.md).
 
-**Version 0.2.2** ([changelog](CHANGELOG.md)): installers for Windows, macOS and Linux, a built-in download client, and a first-run flow. Free software under the [GNU AGPL v3](LICENSE).
+**Version 0.2.3** ([changelog](CHANGELOG.md)): accounts with optional two-factor, a Windows tray icon, and a people's library whose listings are signed. Free software under the [GNU AGPL v3](LICENSE).
 
 **Status:**
 - **Phase 1 is complete:**
@@ -105,7 +105,7 @@ The commands are the same in PowerShell, cmd, bash and zsh.
 - **Unraid / Synology:** pass `/dev/dri` (Intel/AMD) or the NVIDIA GPU to the container in the template, the same as for Plex or Jellyfin.
 - **Checking it:** **Settings → Playback** shows which encoder is used, and why the others were skipped.
 
-**HTTPS:** put HiveLive behind your reverse proxy (Caddy, nginx, Traefik...), then set `TRUST_PROXY=true` and `SESSION_COOKIE_SECURE=true` in `docker/.env`. For access from outside your home, prefer a VPN (WireGuard/Tailscale) over opening ports.
+**HTTPS:** put HiveLive behind your reverse proxy (Caddy, nginx, Traefik...), then set `TRUST_PROXY=true` and `SESSION_COOKIE_SECURE=true` in `docker/.env`. To let Authelia or Authentik sign people in, also set `AUTH_PROXY_HEADER` (`Remote-User` or `X-authentik-username`) and make the proxy overwrite that header. For access from outside your home, prefer a VPN (WireGuard/Tailscale) over opening ports.
 
 **Update:**
 
@@ -234,7 +234,7 @@ pnpm package --ffmpeg C:/ffmpeg/bin
 `dist/hivelive-<version>-windows-x64-setup.exe` (about 95 MB), with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`; the script finds it, or set `ISCC`). The script is `installer/windows/hivelive.iss`.
 
 - **Per user, no admin prompt:** it installs into `%LOCALAPPDATA%\Programs\HiveLive`; data stays in `%LOCALAPPDATA%\HiveLive`.
-- **Start menu:** **HiveLive** starts it in the background if it isn't running and opens it in the browser; **Stop HiveLive** shuts it down.
+- **Start menu:** **HiveLive** starts it in the background if it isn't running and opens it in the browser; **Stop HiveLive** shuts it down. While it's running, the same amber hexagon sits in the tray: **Open HiveLive** and **Stop HiveLive**. Windows may keep a new icon under the hidden-icons arrow until you drag it onto the taskbar.
 - **Start at sign-in** (on by default): a shortcut in the Startup folder starts it in the background, with no window. Its log is `logs\hivelive.log` in the data folder.
 - **Updating:** run a newer installer. It stops the running HiveLive cleanly first, then replaces the app.
 - **Uninstalling** (Settings → Apps) stops it and removes the app and shortcuts. Your data folder stays; delete it yourself if you want everything gone.
@@ -378,7 +378,7 @@ Everything here is per user: each person in the household has their own progress
 
 - **Resume:** the player saves your position every 10 seconds, when you pause and when you leave. Opening the video again picks up there, with a **Start over** link. Titles offer **Resume from 12:34** and **Play from start**.
 - **Watched:** passing 90% of a video marks it watched. You can also mark a movie, an episode, a season or a whole show watched or unwatched from its page. Marking a show watched skips episodes that haven't aired yet.
-- **Next up:** a show's page highlights the episode to watch next and its main button plays it. At the end of an episode, **Up next** plays the following one after 10 seconds unless you cancel.
+- **Next up:** a show's page highlights the episode to watch next and its main button plays it. At the end of an episode, the player lists the releases that can play the next one. The first starts after 10 seconds unless you pick another, pause auto-play, or leave. A torrent nobody is sharing is skipped.
 - **Continue Watching:** the top row on Discover has movies you're part-way through and the next episode of shows you're watching (the last 90 days).
 - **Favorites:** the heart on a title's page. The Library has a **Favorites** filter and a **Show** filter (Unwatched / In progress / Watched). Posters show a progress bar, a watched tick, and how many episodes are left.
 - **Other devices:** your progress reaches your other open tabs and devices right away, over the same live connection as downloads.
@@ -452,6 +452,13 @@ Plugins add indexers and notification channels HiveLive doesn't have built in (b
   - **Trending rows** move titles that share your top genres up by a few places; everyone else sees the plain order.
   - Recommendation and genre lists are cached for a day; the rows are worked out per user each time.
 
+### Accounts
+
+- **People:** an admin adds and removes members in **Settings → People**. A new person is a member: they can search, watch and follow shows, and they can't change server settings. You can't remove yourself or the last admin.
+- **Two-factor:** anyone can turn it on in **Settings → Account**. HiveLive shows a key for an authenticator app and eight one-time recovery codes. An admin can turn someone else's two-factor off from People if their phone is lost.
+- **Lockout:** five wrong passwords or codes lock that account for 15 minutes. An admin can unlock it early. A wrong username still looks like a wrong password.
+- **Authelia or Authentik:** with `TRUST_PROXY=true`, set `AUTH_PROXY_HEADER` to `Remote-User` or `X-authentik-username` and make the proxy overwrite that header. The proxy's sign-in is enough; HiveLive's own two-factor is skipped. Create the admin in HiveLive first.
+
 ### First run
 
 Right after the admin account (and the acknowledgment that HiveLive comes with no content sources), the admin gets three short steps, then lands on Search ([addendum 2, phase E](docs/blueprint-addendum-2-one-app.md#phase-e--first-run)). Each can be skipped, and all of it is in Settings later.
@@ -475,7 +482,6 @@ HiveLive downloads and seeds torrents itself, with the same engine that streams 
 - **Seeding:** Settings can pause a finished torrent after an upload ratio or a number of hours. A title you share to the people's library keeps seeding. **Downloads at once** holds further downloads until one finishes.
 - **VPNs:** choose the VPN's connection in Settings, with a kill switch. See [VPNs](#vpns).
 - **When to use qBittorrent or Transmission instead:** hundreds of torrents, very fast connections, finer seeding rules, or when the API and worker run as separate processes (`--role`), where the built-in client isn't available.
-- **Not yet:** a limit on how much to seed (ratio or time), and a cap on downloads running at once. Everything added downloads at the same time.
 
 ### VPNs
 
@@ -537,7 +543,7 @@ For example, a desktop with an NVIDIA GPU kept 4 conversions of the test video a
 
 ## P2P index
 
-HiveLive can search a library built from what people choose to share, alongside Jackett, Prowlarr or Torznab. It is off until an admin turns it on under **Settings → P2P index**. There is no account and no central server. Opted-in HiveLives find each other on the public BitTorrent DHT and exchange titles and torrent ids directly. HiveLive stores those listings locally, under a key fingerprint, and not video files, file paths, account names or peer addresses. The exchange is signed and encrypted. A seeder count is still the other install's own claim.
+HiveLive can search a library built from what people choose to share, alongside Jackett, Prowlarr or Torznab. It is off until an admin turns it on under **Settings → P2P index**. There is no account and no central server. Opted-in HiveLives find each other on the public BitTorrent DHT and exchange titles and torrent ids directly. HiveLive stores those listings locally, under a key fingerprint, and not video files, file paths, account names or peer addresses. The exchange is signed and encrypted. A seeder count is how many installs say they are seeding, and how many still list it. The DHT is asked about a torrent only when that release is about to play. A size that cannot be the claimed picture sorts down and stays listed. A file that didn't match its claim is remembered on this install and sorts last. This install keeps at most 8,000 listings.
 
 - **Share your library** publishes the whole library, or only the titles you tick, and asks your download client to keep seeding those torrents. Only finished downloads that still have a torrent id can be listed. Search then includes what other opted-in HiveLives have exchanged with this one. Pause seeding stops the upload and stops advertising you as a seeder; the titles stay listed. Turning sharing off removes your listings.
 - A peer can see this machine's network address, as with any swarm, and not who you are. `P2P_INDEX_PORT` (default: a free port) is the port other HiveLives connect to. Forwarding it helps people behind the same kind of router reach you. Dialing out still shares with peers you can reach.
@@ -590,7 +596,9 @@ examples/plugins/  Example plugins and how to write one
 - Hardware acceleration is detected by test encodes (not by probing devices), and decoding falls back to the CPU per file when the GPU can't decode a codec. The image includes Intel's VA-API driver, so in Docker Intel GPUs are best used through VA-API; QSV is only tried if VA-API isn't available.
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.
-- The P2P index (addendum 1) is an opt-in people's library. Peers find each other on the public DHT and exchange titles and infohashes. There is no account and no central index. Releases are ordered by who is seeding and listing them, and that order never hides a release. Each install signs its listings and the exchange is encrypted. A seeder count is still the other install's own claim; it is not checked against the torrent swarm. There is no reward for sharing. Protocol encryption of the file transfer is the download client's setting.
+- The P2P index (addendum 1) is an opt-in people's library. Peers find each other on the public DHT and exchange titles and infohashes. There is no account and no central index. Releases are ordered by who is seeding and listing them, and that order never hides a release. Each install signs its listings and the exchange is encrypted. A seeder count is that install's own claim. It is checked against the swarm only for the one torrent about to play. There is no reward for sharing. Protocol encryption of the file transfer is the download client's setting.
+- Search shows one entry per film, and one per show with seasons and episodes under it. Every release stays listed.
+- Accounts: optional two-factor, a 15-minute lock after five wrong attempts, and Settings → People for an admin to add and remove members. `AUTH_PROXY_HEADER` signs people in from Authelia or Authentik when `TRUST_PROXY=true`.
 
 ## Legal use
 

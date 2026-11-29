@@ -1,3 +1,5 @@
+import { AccountSettings } from "../components/settings/AccountSettings";
+import { PeopleSettings } from "../components/settings/PeopleSettings";
 import { DownloadClientSettings } from "../components/settings/DownloadClientSettings";
 import { LibraryFolderSettings } from "../components/settings/LibraryFolderSettings";
 import { TorrentNetworkSettings } from "../components/settings/TorrentNetworkSettings";
@@ -29,8 +31,10 @@ export function SettingsPage() {
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Settings</h1>
       {/* Personal settings, for everyone. */}
       <NotificationSettings isAdmin={user?.role === "ADMIN"} />
+      {user && <AccountSettings totpEnabled={user.totpEnabled} />}
       {user?.role === "ADMIN" ? (
         <>
+          <PeopleSettings selfId={user.id} />
           <LibraryFolderSettings />
           <IndexerSettings />
           <P2pIndexSettings />

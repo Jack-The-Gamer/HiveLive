@@ -1,13 +1,13 @@
-import type { PrismaClient } from "@hivelive/db";
-import { searchP2pEntries } from "@hivelive/db";
+import { loadBadPlays, searchP2pEntries, type PrismaClient } from "@hivelive/db";
 import {
   OWNED_RELEASE_SEEDERS,
   P2P_SETTINGS_KEY,
   normalizeIndexTitle,
   parseRelease,
-  pickEpisodeRelease,
+  orderEpisodeReleases,
   p2pStoredSettingsSchema,
   type EpisodeRelease,
+  type NextEpisodeOption,
   type NextEpisodePlay,
   type Quality,
   QUALITIES,
@@ -60,6 +60,7 @@ interface Slot {
  * when someone is seeding it.
  */
 async function rankSlot(prisma: PrismaClient, slot: Slot, remote: boolean): Promise<NextEpisodePlay | null> {
+  const bad = await loadBadPlays(prisma);
   const releases: EpisodeRelease[] = [];
   if (slot.file) {
     releases.push({
@@ -85,18 +86,27 @@ async function rankSlot(prisma: PrismaClient, slot: Slot, remote: boolean): Prom
         quality: hit.quality,
         seeders: hit.seeders,
         listedBy: hit.listedBy,
+        sortLast: bad.has(hit.infoHash.toLowerCase()),
       });
     }
   }
-  const picked = pickEpisodeRelease(releases);
-  if (!picked) return null;
+  const ordered = orderEpisodeReleases(releases);
+  if (ordered.length === 0) return null;
   return {
     seasonNumber: slot.seasonNumber,
     episodeNumber: slot.episodeNumber,
     title: slot.episodeTitle,
-    quality: picked.quality,
-    fileId: picked.fileId,
-    stream: picked.fileId || !picked.infoHash ? null : { infoHash: picked.infoHash, title: picked.title, sizeBytes: picked.sizeBytes },
+    options: ordered.map(toOption),
+  };
+}
+
+function toOption(release: EpisodeRelease): NextEpisodeOption {
+  return {
+    quality: release.quality,
+    sizeBytes: release.sizeBytes,
+    seeders: release.seeders,
+    fileId: release.fileId,
+    stream: release.fileId || !release.infoHash ? null : { infoHash: release.infoHash, title: release.title, sizeBytes: release.sizeBytes },
   };
 }
 

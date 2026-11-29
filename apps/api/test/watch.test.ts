@@ -119,12 +119,10 @@ describe("episodes", () => {
 
     const info = await get<PlaybackInfo>(`/api/v1/library/files/${e1!.fileId}/playback`);
     expect(info.next).toEqual({
-      fileId: e2!.fileId,
       seasonNumber: 1,
       episodeNumber: 2,
       title: "Episode 2",
-      quality: null,
-      stream: null,
+      options: [{ fileId: e2!.fileId, stream: null, quality: null, sizeBytes: 1000, seeders: 40 }],
     });
     expect((await get<PlaybackInfo>(`/api/v1/library/files/${e3!.fileId}/playback`)).next).toBeNull(); // E4 isn't downloaded
 

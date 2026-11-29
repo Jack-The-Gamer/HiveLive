@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { findWorkspaceRoot, loadWorkspaceEnv, resolveDataPath } from "@hivelive/shared/node";
 import { backgroundLog, controlPath, isListening, listenForStop, requestStop, startDetached } from "./control.js";
+import { shouldShowTray, startTray, type Tray } from "./tray.js";
 import {
   applyDefaults,
   browserUrl,
@@ -199,11 +200,14 @@ const keepAlive = role === "worker" ? setInterval(() => {}, 1 << 30) : null;
 
 const log = (m: string) => (app ? app.log.info(m) : console.log(m));
 let control: Server | null = null;
+let tray: Tray | null = null;
 let closing = false;
 async function shutdown(signal: string) {
   if (closing) return;
   closing = true;
   log(`${signal} received, shutting down`);
+  tray?.close();
+  tray = null;
   if (keepAlive) clearInterval(keepAlive);
   await app?.close();
   await worker?.close();
@@ -235,5 +239,8 @@ if (app) log(`Open ${url} in a browser. Data folder: ${dataDir}`);
 if (role === "all") {
   control = await listenForStop(controlPath(dataDir), () => void shutdown("Stop request"));
   if (!control) log("Another HiveLive is using this data folder; --stop will reach that one, not this.");
+}
+if (app && role === "all") {
+  tray = startTray({ url, show: shouldShowTray({ packaged: home !== null }), onStop: () => void shutdown("Tray"), log });
 }
 if (args.open && app) openBrowser(url);

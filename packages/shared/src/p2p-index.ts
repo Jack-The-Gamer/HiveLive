@@ -10,6 +10,9 @@ export const P2P_PEER_TTL_MS = 48 * 60 * 60 * 1000;
 /** One announce request. A large library is published in one batch up to this size. */
 export const P2P_MAX_ENTRIES = 2000;
 
+/** Listings this install keeps from everyone. Past this, the ones last repeated longest ago are dropped. */
+export const P2P_STORED_CAP = 8_000;
+
 /** Bumped in the key-value store so cached searches pick up a new index. */
 export const SEARCH_CACHE_GENERATION_KEY = "hl:search:gen";
 

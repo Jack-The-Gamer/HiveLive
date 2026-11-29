@@ -1,0 +1,6 @@
+ALTER TABLE "User" ADD COLUMN "recoveryCodes" TEXT;
+ALTER TABLE "User" ADD COLUMN "failedSignIns" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "User" ADD COLUMN "lockedUntil" TIMESTAMP(3);
+
+ALTER TABLE "DownloadJob" DROP CONSTRAINT "DownloadJob_userId_fkey";
+ALTER TABLE "DownloadJob" ADD CONSTRAINT "DownloadJob_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;

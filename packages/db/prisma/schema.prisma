@@ -52,7 +52,14 @@ model User {
   username               String          @unique
   passwordHash           String
   role                   Role            @default(MEMBER)
+  /// Encrypted TOTP secret (AES-256-GCM). Null until two-factor is confirmed.
   totpSecret             String?
+  /// SHA-256 hashes of unused recovery codes, as a JSON array. Null when two-factor is off.
+  recoveryCodes          String?
+  /// Wrong passwords and wrong codes since the last success. Five locks the account.
+  failedSignIns          Int             @default(0)
+  /// Sign-in is refused until this time. Null when the account isn't locked.
+  lockedUntil            DateTime?
   /// When this user accepted responsibility for the sources they configure (first-run screen).
   acknowledgedTermsAt    DateTime?
   createdAt              DateTime        @default(now())
@@ -246,7 +253,7 @@ model SubtitleTrack {
 model DownloadJob {
   id            String         @id @default(cuid())
   userId        String
-  user          User           @relation(fields: [userId], references: [id])
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Set once organized. A season pack fills many episodes, so this links the item rather than one file.
   libraryItemId String?
   libraryItem   LibraryItem?   @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
