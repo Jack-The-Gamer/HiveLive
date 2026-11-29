@@ -137,8 +137,7 @@ export class TranscodeManager {
       });
     const proc = await spawn(hw);
     if (this.starting.get(key) !== token) {
-      proc.kill("SIGKILL");
-      setTimeout(() => void rm(dir, { recursive: true, force: true }).catch(() => {}), 100);
+      void stopProcess(proc).then(() => removeDir(dir));
       replaced();
     }
     const view: StreamSessionView = {
@@ -220,10 +219,9 @@ export class TranscodeManager {
     const s = this.sessions.get(id);
     if (!s || (userId && s.userId !== userId)) return;
     this.sessions.delete(id);
-    s.proc?.kill("SIGKILL");
-    // Give the OS a moment to release file handles (Windows), then delete.
-    await new Promise((r) => setTimeout(r, 100));
-    await rm(s.dir, { recursive: true, force: true }).catch(() => {});
+    // Windows keeps FFmpeg's files open until it has exited: wait for that, then delete.
+    await stopProcess(s.proc);
+    await removeDir(s.dir);
   }
 
   /** Stops every session of a file (or preview), e.g. when the preview ends. */
@@ -252,4 +250,19 @@ export class TranscodeManager {
   count(): number {
     return this.sessions.size;
   }
+}
+
+/** Stops FFmpeg and waits (up to 5 s) until it has exited, so its files can be deleted. */
+async function stopProcess(proc: ChildProcess | null): Promise<void> {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => proc.once("exit", () => resolve()));
+  proc.kill("SIGKILL");
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([exited, new Promise<void>((resolve) => (timer = setTimeout(resolve, 5_000)))]);
+  clearTimeout(timer);
+}
+
+/** Deletes a conversion's folder, retrying while Windows still has a file in it open (EBUSY, EPERM). */
+function removeDir(dir: string): Promise<void> {
+  return rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
 }
