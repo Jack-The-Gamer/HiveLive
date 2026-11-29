@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { allowedImageHosts, providerUrls } from "@hivelive/metadata-adapters";
+import { p2pIndexEndpoint, type P2pIndexEndpoint } from "@hivelive/shared";
 import { appVersion, resolveDataPath, resolveMediaRoot } from "@hivelive/shared/node";
 
 const envSchema = z.object({
@@ -37,6 +38,10 @@ const envSchema = z.object({
   UPDATE_CHECK_REPO: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "owner/name").default("Jack-The-Gamer/HiveLive"),
   /** GitHub's API address (tests point it at a mock). */
   UPDATE_CHECK_API: z.url().default("https://api.github.com"),
+  /** Shared P2P index. Empty uses the address shipped with HiveLive (none, until one is running). */
+  P2P_INDEX_URL: z.string().optional(),
+  /** "true" on the one install that stores the shared index. Other installs publish and search P2P_INDEX_URL. */
+  P2P_INDEX_COORDINATOR: z.enum(["true", "false"]).optional(),
   HIVELIVE_MASTER_KEY: z
     .string({ error: "HIVELIVE_MASTER_KEY is required" })
     .refine((v) => Buffer.from(v, "base64").length === 32, "HIVELIVE_MASTER_KEY must be 32 bytes, base64-encoded"),
@@ -82,6 +87,8 @@ export interface Config {
   version: string;
   /** Checking GitHub for a newer release (addendum 2, phase D). */
   updates: { allowed: boolean; repo: string; apiUrl: string };
+  /** The shared P2P index (addendum 1). */
+  p2p: P2pIndexEndpoint;
   /** Hosts the image cache may fetch from. */
   imageHosts: string[];
   /** Provider endpoints (overridable to point at mocks). */
@@ -120,6 +127,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowLocalhostWebhooks: e.WEBHOOK_ALLOW_LOCALHOST === "true",
     version: appVersion(env),
     updates: { allowed: e.UPDATE_CHECK === "true", repo: e.UPDATE_CHECK_REPO, apiUrl: e.UPDATE_CHECK_API.replace(/\/+$/, "") },
+    p2p: p2pIndexEndpoint({ P2P_INDEX_URL: e.P2P_INDEX_URL, P2P_INDEX_COORDINATOR: e.P2P_INDEX_COORDINATOR }),
     imageHosts: allowedImageHosts(env),
     providers: providerUrls(env),
   };

@@ -13,9 +13,9 @@ export const RATE_LIMITS = {
   startConversion: { max: 60, timeWindow: "1 minute" },
   /** Saving or testing a webhook. */
   webhook: { max: 10, timeWindow: "1 minute" },
-  /** Other HiveLive servers publishing their library to this index. */
+  /** HiveLive installs publishing their library to the shared index. */
   p2pAnnounce: { max: 20, timeWindow: "1 minute" },
-  /** Other HiveLive servers searching this index. */
+  /** HiveLive installs searching the shared index. */
   p2pSearch: { max: 60, timeWindow: "1 minute" },
   /** Uploading a plugin (unpacked and checked on the server). */
   pluginInstall: { max: 10, timeWindow: "1 minute" },

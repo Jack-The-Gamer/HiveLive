@@ -60,7 +60,9 @@ This creates a distributed, organized alternative to public trackers — priorit
 
 ## Phase 2 as built
 
-The index is off until an admin enables it. This HiveLive can keep the index itself, accept other HiveLive servers that share a network key, or point at a coordinator you run. It stores titles and infohashes, not files. Seeding stays in the download client you already use. A public DHT, end-to-end encryption beyond that client's protocol encryption, and phase 3 (ranking, verification, incentives) are not part of this version.
+The index is off until an admin opts in. Opting in shares the whole library, or only the titles they pick, with every other HiveLive that has also opted in, and search includes what those libraries list. It is one index for the app, not a household or a group of servers that share a key. It stores titles and infohashes, not files, file paths or account names. Seeding stays in the download client you already use.
+
+Every install publishes to and searches the same address (`P2P_INDEX_URL`, or the address shipped with HiveLive). One deployment runs with `P2P_INDEX_COORDINATOR=true` and keeps that index; the others do not store each other's listings. A public DHT, end-to-end encryption beyond the download client's protocol encryption, and phase 3 (ranking, verification, incentives) are not part of this version.
 
 ---
 

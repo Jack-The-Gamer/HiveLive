@@ -13,17 +13,47 @@ export const P2P_MAX_ENTRIES = 2000;
 /** Bumped in the key-value store so cached searches pick up a new index. */
 export const SEARCH_CACHE_GENERATION_KEY = "hl:search:gen";
 
-/** AppSetting keys. The network key lives in valueEnc on the settings row. */
+/** AppSetting keys. */
 export const P2P_SETTINGS_KEY = "p2p-index";
 export const P2P_STATUS_KEY = "p2p-index-status";
+
+/**
+ * Address of the one index every opted-in HiveLive uses. Empty until that index is running.
+ * `P2P_INDEX_URL` overrides it (tests, or a build pointed somewhere else).
+ */
+export const DEFAULT_P2P_INDEX_URL = "";
+
+/** Where this HiveLive publishes and searches. `coordinator` means this process keeps the shared index. */
+export interface P2pIndexEndpoint {
+  url: string | null;
+  coordinator: boolean;
+}
+
+/** The shared index address for this process. A bad `P2P_INDEX_URL` throws. */
+export function p2pIndexEndpoint(env: { P2P_INDEX_URL?: string; P2P_INDEX_COORDINATOR?: string }): P2pIndexEndpoint {
+  const raw = (env.P2P_INDEX_URL ?? DEFAULT_P2P_INDEX_URL).trim().replace(/\/+$/, "");
+  if (raw !== "" && !/^https?:\/\//i.test(raw)) {
+    throw new Error("P2P_INDEX_URL must be an http:// or https:// address.");
+  }
+  let url: URL | null = null;
+  if (raw !== "") {
+    try {
+      url = new URL(raw);
+    } catch {
+      throw new Error("P2P_INDEX_URL must be an http:// or https:// address.");
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new Error("P2P_INDEX_URL must be an http:// or https:// address.");
+    }
+  }
+  return { url: url?.origin === undefined ? null : url.href.replace(/\/+$/, ""), coordinator: env.P2P_INDEX_COORDINATOR === "true" };
+}
 
 export const p2pStoredSettingsSchema = z.object({
   contribute: z.boolean(),
   paused: z.boolean(),
   scope: z.enum(["all", "selected"]),
   libraryItemIds: z.array(z.string()),
-  acceptRemote: z.boolean(),
-  coordinatorUrl: z.string().nullable(),
   peerId: z.string().regex(/^[a-f0-9]{32}$/),
 });
 export type P2pStoredSettings = z.infer<typeof p2pStoredSettingsSchema>;
@@ -49,28 +79,11 @@ export const EMPTY_P2P_STATUS: P2pStoredStatus = {
 const MEDIA_TYPES = ["movie", "tv", "anime"] as const;
 export type P2pMediaType = (typeof MEDIA_TYPES)[number];
 
-const httpUrl = z
-  .string()
-  .trim()
-  .url({ protocol: /^https?$/, error: "Enter a full http:// or https:// URL" })
-  .transform((u) => u.replace(/\/+$/, ""));
-
 export const p2pSettingsUpdateSchema = z.object({
   contribute: z.boolean().optional(),
   paused: z.boolean().optional(),
   scope: z.enum(["all", "selected"]).optional(),
   libraryItemIds: z.array(z.string().min(1).max(64)).max(500).optional(),
-  acceptRemote: z.boolean().optional(),
-  coordinatorUrl: z.union([httpUrl, z.literal(""), z.null()]).optional(),
-  /** The key from the HiveLive that runs the index. Empty keeps the saved one. */
-  networkKey: z
-    .string()
-    .trim()
-    .min(16, "The network key is too short")
-    .max(200)
-    .regex(/^[A-Za-z0-9_-]+$/, "The network key should be the one HiveLive showed you")
-    .optional(),
-  regenerateKey: z.boolean().optional(),
 });
 export type P2pSettingsUpdate = z.infer<typeof p2pSettingsUpdateSchema>;
 
@@ -79,12 +92,10 @@ export interface P2pIndexSettingsView {
   paused: boolean;
   scope: "all" | "selected";
   libraryItemIds: string[];
-  acceptRemote: boolean;
-  coordinatorUrl: string | null;
   /** Random id for this server. Not an account name. */
   peerId: string;
-  /** Shared with the other HiveLive servers on this index. Null until one exists. Admins only. */
-  networkKey: string | null;
+  /** False when this build has no shared index address and isn't the index itself. */
+  sharedIndex: boolean;
   lastSyncAt: string | null;
   lastError: string | null;
   publishedCount: number;
@@ -250,25 +261,7 @@ export function buildP2pEntries(files: ContributionFile[]): P2pEntryDraft[] {
   });
 }
 
-/**
- * Where this server reads and writes. A coordinator URL means "use that HiveLive".
- * Accepting remote peers means this server's own table is part of the index too.
- */
-export function p2pTargets(settings: { contribute: boolean; acceptRemote: boolean; coordinatorUrl: string | null }): {
-  searchLocal: boolean;
-  searchRemote: boolean;
-  publishLocal: boolean;
-  publishRemote: boolean;
-} {
-  const remote = settings.coordinatorUrl !== null;
-  return {
-    searchLocal: settings.acceptRemote || (settings.contribute && !remote),
-    searchRemote: remote,
-    publishLocal: settings.acceptRemote || !remote,
-    publishRemote: remote,
-  };
-}
-
-export function p2pActive(settings: { contribute: boolean; acceptRemote: boolean; coordinatorUrl: string | null }): boolean {
-  return settings.contribute || settings.acceptRemote || settings.coordinatorUrl !== null;
+/** True once an admin has opted this HiveLive into the shared index. */
+export function p2pActive(settings: { contribute: boolean }): boolean {
+  return settings.contribute;
 }

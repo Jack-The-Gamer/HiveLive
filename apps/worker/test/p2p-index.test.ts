@@ -36,23 +36,17 @@ describe("P2P index sync", () => {
         progress: 1,
       },
     });
-    await saveP2pSettings(
-      prisma,
-      {
-        contribute: true,
-        paused: false,
-        scope: "all",
-        libraryItemIds: [],
-        acceptRemote: false,
-        coordinatorUrl: null,
-        peerId: "a".repeat(32),
-      },
-      null,
-      (plain) => secrets.encrypt(plain),
-    );
+    await saveP2pSettings(prisma, {
+      contribute: true,
+      paused: false,
+      scope: "all",
+      libraryItemIds: [],
+      peerId: "a".repeat(32),
+    });
 
     const client = fakeClient({ hash: infoHash, status: "PAUSED" });
-    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client });
+    const index = { url: null, coordinator: true };
+    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client, index });
 
     const entry = await prisma.p2pEntry.findUniqueOrThrow({ where: { infoHash }, include: { announcements: true } });
     expect(entry.title).toBe("Sintel (2010)");
@@ -60,21 +54,14 @@ describe("P2P index sync", () => {
     expect(entry.announcements).toMatchObject([{ peerId: "a".repeat(32), seeding: true }]);
     expect(client.resumed).toEqual([infoHash]);
 
-    await saveP2pSettings(
-      prisma,
-      {
-        contribute: false,
-        paused: false,
-        scope: "all",
-        libraryItemIds: [],
-        acceptRemote: false,
-        coordinatorUrl: null,
-        peerId: "a".repeat(32),
-      },
-      null,
-      (plain) => secrets.encrypt(plain),
-    );
-    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client });
+    await saveP2pSettings(prisma, {
+      contribute: false,
+      paused: false,
+      scope: "all",
+      libraryItemIds: [],
+      peerId: "a".repeat(32),
+    });
+    await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client, index });
     expect(await prisma.p2pEntry.count()).toBe(0);
     expect(client.paused).toEqual([infoHash]);
   });

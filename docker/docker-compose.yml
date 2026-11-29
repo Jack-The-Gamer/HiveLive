@@ -56,6 +56,9 @@ services:
       HIVELIVE_PUBLIC_URL: ${HIVELIVE_PUBLIC_URL:-}
       # "false" turns off checking GitHub for a newer release (Settings → Updates).
       UPDATE_CHECK: ${UPDATE_CHECK:-true}
+      # Shared P2P index. Empty uses the address shipped with HiveLive. "true" on the one install that stores it.
+      P2P_INDEX_URL: ${P2P_INDEX_URL:-}
+      P2P_INDEX_COORDINATOR: ${P2P_INDEX_COORDINATOR:-false}
       TZ: ${TZ:-UTC}
     volumes:
       # One folder for media/ and downloads/: hardlinks only work within a single mount.

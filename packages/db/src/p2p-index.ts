@@ -75,19 +75,16 @@ const DEFAULT_SETTINGS = (peerId: string): P2pStoredSettings => ({
   paused: false,
   scope: "all",
   libraryItemIds: [],
-  acceptRemote: false,
-  coordinatorUrl: null,
   peerId,
 });
 
 export interface P2pConfig {
   settings: P2pStoredSettings;
-  networkKey: string | null;
   status: P2pStoredStatus;
 }
 
-/** Reads the index settings, creating a peer id the first time. The key stays encrypted; `decrypt` opens it. */
-export async function loadP2pConfig(prisma: PrismaClient, decrypt: (sealed: string) => string): Promise<P2pConfig> {
+/** Reads the index settings, creating a peer id the first time. Older rows may still carry a private-network key; it is ignored. */
+export async function loadP2pConfig(prisma: PrismaClient): Promise<P2pConfig> {
   const [settingsRow, statusRow] = await Promise.all([
     prisma.appSetting.findUnique({ where: { key: P2P_SETTINGS_KEY } }),
     prisma.appSetting.findUnique({ where: { key: P2P_STATUS_KEY } }),
@@ -97,8 +94,8 @@ export async function loadP2pConfig(prisma: PrismaClient, decrypt: (sealed: stri
     settings = DEFAULT_SETTINGS(randomBytes(16).toString("hex"));
     await prisma.appSetting.upsert({
       where: { key: P2P_SETTINGS_KEY },
-      create: { key: P2P_SETTINGS_KEY, value: settings },
-      update: { value: settings },
+      create: { key: P2P_SETTINGS_KEY, value: settings, valueEnc: null },
+      update: { value: settings, valueEnc: null },
     });
     // Lost a race with another create: keep the row that landed.
     const won = p2pStoredSettingsSchema.safeParse(
@@ -106,28 +103,14 @@ export async function loadP2pConfig(prisma: PrismaClient, decrypt: (sealed: stri
     ).data;
     if (won) settings = won;
   }
-  let networkKey: string | null = null;
-  if (settingsRow?.valueEnc) {
-    try {
-      networkKey = decrypt(settingsRow.valueEnc);
-    } catch {
-      networkKey = null;
-    }
-  }
-  return { settings, networkKey, status: p2pStoredStatusSchema.safeParse(statusRow?.value).data ?? EMPTY_P2P_STATUS };
+  return { settings, status: p2pStoredStatusSchema.safeParse(statusRow?.value).data ?? EMPTY_P2P_STATUS };
 }
 
-export async function saveP2pSettings(
-  prisma: PrismaClient,
-  settings: P2pStoredSettings,
-  networkKey: string | null,
-  encrypt: (plain: string) => string,
-): Promise<void> {
-  const valueEnc = networkKey ? encrypt(networkKey) : null;
+export async function saveP2pSettings(prisma: PrismaClient, settings: P2pStoredSettings): Promise<void> {
   await prisma.appSetting.upsert({
     where: { key: P2P_SETTINGS_KEY },
-    create: { key: P2P_SETTINGS_KEY, value: settings, valueEnc },
-    update: { value: settings, valueEnc },
+    create: { key: P2P_SETTINGS_KEY, value: settings, valueEnc: null },
+    update: { value: settings, valueEnc: null },
   });
 }
 

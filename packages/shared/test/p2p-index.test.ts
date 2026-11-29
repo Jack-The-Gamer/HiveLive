@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildP2pEntries, magnetFor, normalizeIndexTitle, p2pDisplayTitle, p2pTargets } from "../src/p2p-index.js";
-import { metadataHash, networkKeysMatch, sealP2pEntry } from "../src/node/p2p-index.js";
+import { buildP2pEntries, magnetFor, normalizeIndexTitle, p2pActive, p2pDisplayTitle, p2pIndexEndpoint } from "../src/p2p-index.js";
+import { metadataHash, sealP2pEntry } from "../src/node/p2p-index.js";
 
 const hash = (char: string) => char.repeat(40);
 
@@ -72,27 +72,15 @@ describe("P2P index entries", () => {
     );
   });
 
-  it("compares network keys without caring which side is longer", () => {
-    expect(networkKeysMatch("same-key-same-key", "same-key-same-key")).toBe(true);
-    expect(networkKeysMatch("same-key-same-key", "same-key-same-key-no")).toBe(false);
-  });
-
-  it("searches a remote coordinator only when one is configured", () => {
-    expect(p2pTargets({ contribute: true, acceptRemote: false, coordinatorUrl: null })).toEqual({
-      searchLocal: true,
-      searchRemote: false,
-      publishLocal: true,
-      publishRemote: false,
+  it("is off until this HiveLive opts in, and every install uses the same index address", () => {
+    expect(p2pActive({ contribute: false })).toBe(false);
+    expect(p2pActive({ contribute: true })).toBe(true);
+    expect(p2pIndexEndpoint({})).toEqual({ url: null, coordinator: false });
+    expect(p2pIndexEndpoint({ P2P_INDEX_URL: "http://index.example:8080/", P2P_INDEX_COORDINATOR: "true" })).toEqual({
+      url: "http://index.example:8080",
+      coordinator: true,
     });
-    expect(p2pTargets({ contribute: true, acceptRemote: false, coordinatorUrl: "http://other:8080" })).toMatchObject({
-      searchLocal: false,
-      searchRemote: true,
-      publishRemote: true,
-    });
-    expect(p2pTargets({ contribute: false, acceptRemote: true, coordinatorUrl: "http://other:8080" })).toMatchObject({
-      searchLocal: true,
-      publishLocal: true,
-    });
+    expect(() => p2pIndexEndpoint({ P2P_INDEX_URL: "not a url" })).toThrow(/P2P_INDEX_URL/);
   });
 });
 

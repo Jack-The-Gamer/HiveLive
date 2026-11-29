@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { PrismaClient } from "@hivelive/db";
 import { loadP2pConfig, replacePeerEntries, saveP2pSettings, searchP2pEntries } from "@hivelive/db";
@@ -7,13 +7,13 @@ import {
   magnetFor,
   P2P_INDEX_NAME,
   p2pActive,
-  p2pTargets,
   QUEUES,
   SEARCH_CACHE_GENERATION_KEY,
   type IndexerSearchStatus,
   type P2pAnnounce,
   type P2pEntryDraft,
   type P2pHit,
+  type P2pIndexEndpoint,
   type P2pIndexJobData,
   type P2pIndexSettingsView,
   type P2pSettingsUpdate,
@@ -21,15 +21,16 @@ import {
   type P2pStoredStatus,
   type SearchType,
 } from "@hivelive/shared";
-import { networkKeysMatch, P2pIndexError, sealP2pEntry, searchCoordinator, type SecretBox } from "@hivelive/shared/node";
+import { P2pIndexError, sealP2pEntry, searchIndex } from "@hivelive/shared/node";
 import type { StoredResult } from "./indexer-service.js";
 
 export interface P2pIndexServiceDeps {
   prisma: PrismaClient;
-  secrets: SecretBox;
   kv: KeyValueStore;
   jobs: JobBackend;
   log: FastifyBaseLogger;
+  /** The one index every opted-in HiveLive uses. */
+  index: P2pIndexEndpoint;
 }
 
 /** Settings, search, and the coordinator endpoints for the P2P index (blueprint addendum 1). */
@@ -38,14 +39,11 @@ export class P2pIndexService {
 
   async view(): Promise<P2pIndexSettingsView> {
     const config = await this.config();
-    return toView(config.settings, config.networkKey, config.status);
+    return toView(config.settings, config.status, this.deps.index);
   }
 
   async update(input: P2pSettingsUpdate): Promise<P2pIndexSettingsView> {
-    const { settings, networkKey, status } = await this.config();
-    let nextKey = networkKey;
-    if (input.regenerateKey) nextKey = randomBytes(32).toString("base64url");
-    else if (input.networkKey) nextKey = input.networkKey;
+    const { settings, status } = await this.config();
 
     let libraryItemIds = input.libraryItemIds ?? settings.libraryItemIds;
     if (input.libraryItemIds && input.libraryItemIds.length > 0) {
@@ -62,35 +60,20 @@ export class P2pIndexService {
       paused: input.paused ?? settings.paused,
       scope: input.scope ?? settings.scope,
       libraryItemIds,
-      acceptRemote: input.acceptRemote ?? settings.acceptRemote,
-      coordinatorUrl: input.coordinatorUrl === undefined ? settings.coordinatorUrl : input.coordinatorUrl || null,
       peerId: settings.peerId,
     };
-    if (next.acceptRemote && !nextKey) nextKey = randomBytes(32).toString("base64url");
 
-    await saveP2pSettings(this.deps.prisma, next, nextKey, (plain) => this.deps.secrets.encrypt(plain));
+    await saveP2pSettings(this.deps.prisma, next);
     await this.deps.kv.incr(SEARCH_CACHE_GENERATION_KEY);
     await this.enqueue();
-    return toView(next, nextKey, status);
+    return toView(next, status, this.deps.index);
   }
 
   async enqueue(): Promise<void> {
     await this.deps.jobs.queue<P2pIndexJobData>(QUEUES.p2pIndex).add("sync", {});
   }
 
-  /** True when `Authorization: Bearer` carries this server's network key. */
-  async networkKeyMatches(authorization: string | undefined): Promise<boolean> {
-    const token = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
-    if (!token) return false;
-    const { networkKey } = await this.config();
-    return networkKey !== null && networkKeysMatch(token, networkKey);
-  }
-
-  async acceptsRemote(): Promise<boolean> {
-    return (await this.config()).settings.acceptRemote;
-  }
-
-  /** Other servers replace their listings here. Metadata is re-hashed so a bad hash can't be stored. */
+  /** Other HiveLives replace their listings here. Metadata is re-hashed so a bad hash can't be stored. */
   async ingest(body: P2pAnnounce): Promise<void> {
     const entries = body.entries.map((entry) => {
       const { seeding, metadataHash: _ignored, ...draft } = entry;
@@ -107,30 +90,30 @@ export class P2pIndexService {
 
   /** Results for the unified search. Null status when the index is fully off. */
   async search(q: string, type: SearchType): Promise<{ results: StoredResult[]; status: IndexerSearchStatus | null }> {
-    const { settings, networkKey } = await this.config();
+    const { settings } = await this.config();
     if (!p2pActive(settings)) return { results: [], status: null };
 
     const started = performance.now();
-    const targets = p2pTargets(settings);
     const hits: P2pHit[] = [];
     let failure: string | null = null;
+    const { index } = this.deps;
 
-    if (targets.searchLocal) {
+    if (index.coordinator) {
       try {
         hits.push(...(await searchP2pEntries(this.deps.prisma, q, type)));
       } catch (err) {
-        failure = "Couldn't read the local index.";
+        failure = "Couldn't read the HiveLive index.";
         this.deps.log.error({ err }, "p2p index search failed");
       }
-    }
-    if (targets.searchRemote && settings.coordinatorUrl) {
+    } else if (index.url) {
       try {
-        if (!networkKey) throw new P2pIndexError("Add the coordinator's network key in Settings → P2P index.");
-        hits.push(...(await searchCoordinator(settings.coordinatorUrl, networkKey, { q, type }, AbortSignal.timeout(8_000))));
+        hits.push(...(await searchIndex(index.url, { q, type }, AbortSignal.timeout(8_000))));
       } catch (err) {
-        failure = err instanceof P2pIndexError ? err.message : "The coordinator didn't answer.";
-        if (!(err instanceof P2pIndexError)) this.deps.log.error({ err }, "p2p coordinator search failed");
+        failure = err instanceof P2pIndexError ? err.message : "The HiveLive index didn't answer.";
+        if (!(err instanceof P2pIndexError)) this.deps.log.error({ err }, "p2p index search failed");
       }
+    } else {
+      failure = "This HiveLive doesn't have the shared index address.";
     }
 
     const merged = mergeHits(hits);
@@ -148,20 +131,18 @@ export class P2pIndexService {
   }
 
   private config() {
-    return loadP2pConfig(this.deps.prisma, (sealed) => this.deps.secrets.decrypt(sealed));
+    return loadP2pConfig(this.deps.prisma);
   }
 }
 
-function toView(settings: P2pStoredSettings, networkKey: string | null, status: P2pStoredStatus): P2pIndexSettingsView {
+function toView(settings: P2pStoredSettings, status: P2pStoredStatus, index: P2pIndexEndpoint): P2pIndexSettingsView {
   return {
     contribute: settings.contribute,
     paused: settings.paused,
     scope: settings.scope,
     libraryItemIds: settings.libraryItemIds,
-    acceptRemote: settings.acceptRemote,
-    coordinatorUrl: settings.coordinatorUrl,
     peerId: settings.peerId,
-    networkKey,
+    sharedIndex: index.coordinator || index.url !== null,
     lastSyncAt: status.lastSyncAt,
     lastError: status.lastError,
     publishedCount: status.publishedCount,

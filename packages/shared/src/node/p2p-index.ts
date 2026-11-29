@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { SearchType } from "../search.js";
 import { p2pSearchResponseSchema, type P2pAnnounce, type P2pEntryDraft, type P2pHit, type P2pWireEntry } from "../p2p-index.js";
 
@@ -23,13 +23,6 @@ export function sealP2pEntry(draft: P2pEntryDraft): P2pWireEntry {
   return { ...draft, metadataHash: metadataHash(draft) };
 }
 
-/** Compares network keys without leaking whether a prefix matched. */
-export function networkKeysMatch(provided: string, expected: string): boolean {
-  const a = createHash("sha256").update(provided).digest();
-  const b = createHash("sha256").update(expected).digest();
-  return timingSafeEqual(a, b);
-}
-
 export class P2pIndexError extends Error {}
 
 function errorMessage(body: string, status: number): string {
@@ -39,30 +32,29 @@ function errorMessage(body: string, status: number): string {
   } catch {
     // not JSON
   }
-  if (status === 401 || status === 403) return "The network key was refused.";
-  return `The coordinator replied ${status}.`;
+  return `The HiveLive index replied ${status}.`;
 }
 
-async function coordinatorFetch(url: string, key: string, init: RequestInit): Promise<Response> {
+async function indexFetch(url: string, init: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, {
       ...init,
-      headers: { ...(init.headers ?? {}), authorization: `Bearer ${key}` },
+      headers: { ...(init.headers ?? {}), "user-agent": "HiveLive" },
       redirect: "manual",
     });
   } catch {
-    throw new P2pIndexError("Couldn't reach the coordinator. Check the address.");
+    throw new P2pIndexError("Couldn't reach the HiveLive index.");
   }
   if (res.status >= 300 && res.status < 400) {
-    throw new P2pIndexError("The coordinator URL redirected. Enter the address you open that HiveLive at.");
+    throw new P2pIndexError("The HiveLive index redirected. Check P2P_INDEX_URL.");
   }
   return res;
 }
 
-/** Replaces this server's listings on another HiveLive. An empty list withdraws them. */
-export async function announceToCoordinator(baseUrl: string, networkKey: string, body: P2pAnnounce, signal?: AbortSignal): Promise<void> {
-  const res = await coordinatorFetch(`${baseUrl}/api/v1/p2p/announce`, networkKey, {
+/** Replaces this server's listings on the shared index. An empty list withdraws them. */
+export async function announceToIndex(baseUrl: string, body: P2pAnnounce, signal?: AbortSignal): Promise<void> {
+  const res = await indexFetch(`${baseUrl}/api/v1/p2p/announce`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -71,16 +63,15 @@ export async function announceToCoordinator(baseUrl: string, networkKey: string,
   if (!res.ok) throw new P2pIndexError(errorMessage(await res.text().catch(() => ""), res.status));
 }
 
-export async function searchCoordinator(
+export async function searchIndex(
   baseUrl: string,
-  networkKey: string,
   query: { q: string; type: SearchType },
   signal?: AbortSignal,
 ): Promise<P2pHit[]> {
   const params = new URLSearchParams({ q: query.q, type: query.type });
-  const res = await coordinatorFetch(`${baseUrl}/api/v1/p2p/search?${params}`, networkKey, { method: "GET", signal });
+  const res = await indexFetch(`${baseUrl}/api/v1/p2p/search?${params}`, { method: "GET", signal });
   if (!res.ok) throw new P2pIndexError(errorMessage(await res.text().catch(() => ""), res.status));
   const parsed = p2pSearchResponseSchema.safeParse(await res.json().catch(() => null));
-  if (!parsed.success) throw new P2pIndexError("The coordinator's reply wasn't a P2P index search result.");
+  if (!parsed.success) throw new P2pIndexError("The HiveLive index reply wasn't a search result.");
   return parsed.data.results;
 }

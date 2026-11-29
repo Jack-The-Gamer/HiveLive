@@ -6,13 +6,14 @@ import {
   P2P_MAX_ENTRIES,
   parseQuality,
   p2pActive,
-  p2pTargets,
+  p2pIndexEndpoint,
   SEARCH_CACHE_GENERATION_KEY,
   type ContributionFile,
+  type P2pIndexEndpoint,
   type P2pMediaType,
   type P2pStoredStatus,
 } from "@hivelive/shared";
-import { announceToCoordinator, P2pIndexError, sealP2pEntry, type SecretBox } from "@hivelive/shared/node";
+import { announceToIndex, P2pIndexError, sealP2pEntry, type SecretBox } from "@hivelive/shared/node";
 import { resolveClient, TorrentClientError, type BuiltinClient, type TorrentClient, type TorrentInfo } from "@hivelive/torrent-clients";
 
 export interface P2pSyncDeps {
@@ -24,6 +25,8 @@ export interface P2pSyncDeps {
   clientFor?: () => Promise<TorrentClient | null>;
   /** This process's built-in download client, if it has one. */
   builtin?: BuiltinClient | null;
+  /** Defaults to `P2P_INDEX_URL` / `P2P_INDEX_COORDINATOR` in the environment. */
+  index?: P2pIndexEndpoint;
 }
 
 const MEDIA: Record<string, P2pMediaType> = { MOVIE: "movie", TV: "tv", ANIME: "anime" };
@@ -34,7 +37,8 @@ const MEDIA: Record<string, P2pMediaType> = { MOVIE: "movie", TV: "tv", ANIME: "
  */
 export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
   const { prisma, secrets, kv, log = console } = deps;
-  const { settings, networkKey, status } = await loadP2pConfig(prisma, (sealed) => secrets.decrypt(sealed));
+  const index = deps.index ?? p2pIndexEndpoint(process.env);
+  const { settings, status } = await loadP2pConfig(prisma);
   const next: P2pStoredStatus = { ...status, lastSyncAt: new Date().toISOString(), lastError: null };
 
   if (!p2pActive(settings) && !status.clientManaged && status.publishedCount === 0) {
@@ -65,40 +69,37 @@ export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
     }
   }
 
-  const entries = listed.map((entry) => ({ ...entry, seeding: seeding.has(entry.infoHash) }));
-  const targets = p2pTargets(settings);
-  const publish = settings.contribute && !settings.paused;
+  const sharing = settings.contribute;
+  const entries = listed.map((entry) => ({ ...entry, seeding: sharing && seeding.has(entry.infoHash) }));
   const errors: string[] = [];
   if (truncated) errors.push(`Only the first ${P2P_MAX_ENTRIES} titles were published.`);
 
+  // Kept locally so pausing or turning contribution off can find the torrents this server asked to seed.
+  // On the install that keeps the index, this table is the shared index.
+  let listedLocally = false;
   try {
-    if (targets.publishLocal) {
-      await replacePeerEntries(prisma, settings.peerId, publish ? entries : []);
-    } else if (!publish) {
-      await replacePeerEntries(prisma, settings.peerId, []);
-    }
+    await replacePeerEntries(prisma, settings.peerId, sharing ? entries : []);
+    listedLocally = true;
   } catch (err) {
     errors.push(err instanceof Error ? err.message : "Couldn't update the local index.");
   }
 
-  if (targets.publishRemote && settings.coordinatorUrl) {
+  let shared = index.coordinator && listedLocally;
+  if (!index.coordinator && index.url && (sharing || status.publishedCount > 0)) {
     try {
-      if (!networkKey) throw new P2pIndexError("Add the coordinator's network key in Settings → P2P index.");
-      await announceToCoordinator(
-        settings.coordinatorUrl,
-        networkKey,
-        { peerId: settings.peerId, entries: publish ? entries : [] },
-        AbortSignal.timeout(20_000),
-      );
+      await announceToIndex(index.url, { peerId: settings.peerId, entries: sharing ? entries : [] }, AbortSignal.timeout(20_000));
+      shared = true;
     } catch (err) {
-      errors.push(err instanceof P2pIndexError ? err.message : "Couldn't reach the coordinator.");
+      errors.push(err instanceof P2pIndexError ? err.message : "Couldn't reach the HiveLive index.");
     }
+  } else if (!index.coordinator && !index.url && sharing) {
+    errors.push("This HiveLive doesn't have the shared index address, so nothing was published.");
   }
 
   if (!next.lastError && errors.length > 0) next.lastError = errors[0] ?? null;
   else if (errors.length > 0 && next.lastError) next.lastError = `${next.lastError} ${errors[0]}`;
-  next.publishedCount = publish ? entries.length : 0;
-  next.seedingCount = publish ? seeding.size : 0;
+  next.publishedCount = shared && sharing ? entries.length : 0;
+  next.seedingCount = sharing && !settings.paused ? seeding.size : 0;
   await saveP2pStatus(prisma, next);
   await kv.incr(SEARCH_CACHE_GENERATION_KEY);
   log.info(`P2P index: ${next.publishedCount} listed, ${next.seedingCount} seeding${next.lastError ? ` (${next.lastError})` : ""}`);

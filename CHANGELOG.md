@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 (2026-11-29)
+
+### P2P index
+- The P2P index is one opt-in index for every HiveLive, not a private network of servers that share a key. Share the whole library or selected titles; search includes what every other opted-in install has published. Titles and torrent ids only, never the video files.
+- Settings no longer has a network key, "Accept other HiveLive servers", or a coordinator URL. Every install uses `P2P_INDEX_URL`. `P2P_INDEX_COORDINATOR=true` is the one install that stores the index.
+
+### Upgrading
+- A 0.2.0 P2P setup (network key, coordinator URL, or accepting other servers) is not kept. Turn sharing on again under **Settings → P2P index**.
+
 ## 0.2.0 (2026-11-29)
 
 One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)): run an installer, add your indexers, and go. One runtime with no Redis, a built-in download client, plugins installed from the browser, installers and release builds for Windows, macOS and Linux, an update check, and a first-run flow. Also: binding torrent traffic to a VPN connection with a kill switch ([addendum 3](docs/blueprint-addendum-3-vpn.md)), and the opt-in P2P index ([addendum 1](docs/blueprint-addendum-1-p2p-index.md)).

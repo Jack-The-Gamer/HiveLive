@@ -92,16 +92,15 @@ database, so they're shared when the API and worker run separately.
 
 Indexer API keys, download-client passwords, the TMDB key, OpenSubtitles credentials and webhook URLs are
 encrypted with AES-256-GCM using `HIVELIVE_MASTER_KEY` (lite mode: `master.key` in the data folder). They're
-never sent back to the browser. The P2P index network key is encrypted the same way, and is shown to admins,
-because other HiveLive servers need it. Back the master key up separately from the database.
+never sent back to the browser. Back the master key up separately from the database.
 
 ## P2P index
 
-`POST /api/v1/p2p/announce` and `GET /api/v1/p2p/search` are for other HiveLive servers, not for browsers. They
-accept a `Bearer` network key instead of a session. With no key and no session they answer 401, so they are not
-public. A signed-in user without the key is refused. The index stores titles, infohashes and a random peer id.
-It does not store account names, file paths or video. The coordinator address is chosen by an admin, the same
-way an indexer URL is.
+The index is shared by every HiveLive that opts in. A normal install does not expose it. The one deployment run
+with `P2P_INDEX_COORDINATOR=true` does: `POST /api/v1/p2p/announce` and `GET /api/v1/p2p/search` take listings
+and searches from any HiveLive, with no session and no shared secret, and they are rate-limited. They store
+titles, infohashes and a random peer id. They do not store account names, file paths or video. Other installs
+send those requests only after an admin opts in, to `P2P_INDEX_URL`, with a generic `User-Agent: HiveLive`.
 
 ## Dependencies
 

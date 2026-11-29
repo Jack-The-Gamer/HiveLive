@@ -12,5 +12,5 @@ export {
 } from "./paths.js";
 export { SecretBox } from "./secret-box.js";
 export { movieHash } from "./movie-hash.js";
-export { announceToCoordinator, metadataHash, networkKeysMatch, P2pIndexError, sealP2pEntry, searchCoordinator } from "./p2p-index.js";
+export { announceToIndex, metadataHash, P2pIndexError, sealP2pEntry, searchIndex } from "./p2p-index.js";
 export { checkWebhookUrl, sendWebhook, WebhookError } from "./webhook.js";
