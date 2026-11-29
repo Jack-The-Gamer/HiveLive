@@ -1,8 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-11-29)
 
-One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)), phases A to D: one runtime with no Redis, a built-in download client, plugins installed from the browser, installers and release builds for Windows, macOS and Linux, and an update check.
+One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)): run an installer, add your indexers, and go. One runtime with no Redis, a built-in download client, plugins installed from the browser, installers and release builds for Windows, macOS and Linux, an update check, and a first-run flow. Also: binding torrent traffic to a VPN connection with a kill switch ([addendum 3](docs/blueprint-addendum-3-vpn.md)), and the opt-in P2P index ([addendum 1](docs/blueprint-addendum-1-p2p-index.md)).
+
+The installers aren't code-signed yet: Windows SmartScreen and macOS Gatekeeper will ask before they run.
+
+### First run
+- Right after the admin account, three short steps, then Search: the **library folder**, your **indexers** (Torznab, Prowlarr, Jackett or an installed plugin), and the **TMDB key** (with what's missing without it). Each can be skipped, and all of it is in Settings later. Installs set up before this don't see it.
+- The library folder can now be chosen in the browser, with a **folder browser** for the server's drives and folders (admin-only), and changed later in **Settings → Library folder**. Changing it doesn't move anything: new files go to the new folder, and files already in the library keep playing.
+- If the library is on another drive than the downloads, the built-in client's downloads move to `HiveLive Downloads` next to it, so finished files are hardlinked instead of copied.
+- `MEDIA_ROOT`, when set, fixes the library folder (the Docker images set it to `/data/media`); first run then just shows it.
+
+### VPNs
+- **Settings → Network connection for torrents** keeps downloads, seeding and streaming on one network connection, such as your VPN's, like qBittorrent's "network interface" setting. Metadata, subtitles, artwork and indexers stay on the normal connection.
+- **Kill switch:** if that connection goes down or changes address, every torrent stops (progress saved, shown as paused, not failed) until it's back, and Downloads tells everyone why. Nothing falls back to the normal connection.
+- Status shows what this machine knows: the connection, its address, whether it's up, whether anything is paused, and the listening port. HiveLive never asks an outside service for your address.
+- While a connection is chosen, uTP, WebRTC peers and local peer discovery are off. IPv4 only. In Docker, put the container behind a VPN container instead.
+- The torrent engine now runs in a process of its own (it restarts itself if it crashes).
+
+### P2P index
+- Optional P2P index: publish titles and torrent ids from your library, or search an index another HiveLive you trust is running. Off until an admin turns it on. No video files are stored there.
 
 ### Update check
 - Admins see when a newer HiveLive is out, with a link to its release, and Settings → Updates shows this version and the latest. It asks GitHub at most once a day while an admin uses HiveLive, sends nothing about your server, and can be turned off (`UPDATE_CHECK=false` turns it off for good). Nothing installs itself.
@@ -40,7 +58,12 @@ One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)), phases A to D: one
 - The standard Docker setup is two containers, HiveLive and Postgres (was web, API, worker, Postgres and Redis), from the same image as lite mode. HiveLive serves the web app itself, with the same security headers Caddy sent.
 - Without `DATABASE_URL`, HiveLive uses PGlite in the data folder (lite mode); `pnpm lite` forces it. Migrations are applied on start either way.
 
+### Fixes
+- Stopping a stream on Windows could leave its conversion folder in the cache: HiveLive now waits for FFmpeg to exit before deleting it.
+- A download restarted from its saved .torrent file keeps the peers its magnet link named.
+
 ### Upgrading
+- **Library folder:** if your `.env` (from source) sets `MEDIA_ROOT`, the library folder stays fixed there; delete the line to choose it in Settings instead. Docker is unchanged (fixed at `/data/media`).
 - **Everyone signs in again once:** sessions were in Redis (or `sessions.json` in lite mode), and now live in the database.
 - **Docker (standard setup):** pull, then `docker compose -f docker/docker-compose.yml up -d --build --remove-orphans` to replace the old containers. Your Postgres data and `HIVELIVE_MASTER_KEY` carry over; the `redisdata` volume is no longer used and can be deleted (`docker volume rm hivelive_redisdata`). Jobs that were waiting in Redis are dropped; downloads, the library and settings aren't affected, and the regular checks run again on start.
 - HiveLive now listens on `HIVELIVE_PORT` directly (no Caddy in front). Behind your own reverse proxy, set `TRUST_PROXY=true` in `docker/.env`. If you had edited `docker/Caddyfile` for HTTPS, put Caddy (or another proxy) in front instead.
@@ -52,7 +75,6 @@ First release: roadmap phases 1 to 6 of [`docs/blueprint.md`](docs/blueprint.md)
 
 ### Search and downloads
 - Your own indexers: Jackett, Prowlarr, generic Torznab, or indexer plugins. HiveLive ships with none.
-- Optional P2P index: publish titles and torrent ids from your library, or search an index another HiveLive you trust is running. Off until an admin turns it on. No video files are stored there.
 - One search across all of them, with filters for quality, seeders and size.
 - qBittorrent or Transmission as the download client, with live progress.
 - Finished downloads are organized into the library automatically, with hardlinks where possible.
@@ -82,4 +104,5 @@ First release: roadmap phases 1 to 6 of [`docs/blueprint.md`](docs/blueprint.md)
 - Accessibility (WCAG 2.2 AA): automated checks on every page, full keyboard use, and screen-reader support in the player.
 
 ### Not in this release
+- The P2P index from blueprint addendum 1.
 - Two-factor sign-in, adding members from the UI, and per-account sign-in lockout (see [`docs/security.md`](docs/security.md)).

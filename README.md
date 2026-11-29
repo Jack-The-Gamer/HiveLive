@@ -3,7 +3,7 @@
 Self-hosted media manager: search your own indexers, stream, and keep a clean library with metadata.
 Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/blueprint.md).
 
-**Version 0.1.0**, the first release ([changelog](CHANGELOG.md)). Free software under the [GNU AGPL v3](LICENSE).
+**Version 0.2.0** ([changelog](CHANGELOG.md)): installers for Windows, macOS and Linux, a built-in download client, and a first-run flow. Free software under the [GNU AGPL v3](LICENSE).
 
 **Status:**
 - **Phase 1 is complete:**
