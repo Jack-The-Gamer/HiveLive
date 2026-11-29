@@ -53,12 +53,52 @@ export interface TorrentEngineOptions {
   store?: TorrentStore;
   /** How often a running download's progress is saved. Default 30s. */
   saveEveryMs?: number;
+  /**
+   * The process's networking is pinned to one connection (bind.ts, addendum 3): switch off what can't be pinned
+   * from JavaScript (native uTP, WebRTC peers, LAN multicast discovery).
+   */
+  bound?: boolean;
   log?: (message: string) => void;
+}
+
+/** What the engine reports about itself (Settings → Download client's network status). */
+export interface EngineStatus {
+  /** The connection torrents are bound to (EngineProcess), or null for any. */
+  network: { name: string; address: string | null; up: boolean } | null;
+  /** Why everything is stopped (the kill switch), or null while running. */
+  suspended: string | null;
+  /** When it was suspended (ISO). */
+  suspendedAt: string | null;
+  /** The port peers can connect to, once WebTorrent is listening. */
+  port: number | null;
+  downloads: number;
+  streams: number;
+}
+
+/** The engine's interface as HiveLive uses it: in this process (TorrentEngine) or another (EngineProcess). */
+export interface EngineApi {
+  open(source: string | Uint8Array): Promise<string>;
+  release(infoHash: string): Promise<void>;
+  name(infoHash: string): Promise<string>;
+  videoFiles(infoHash: string): Promise<PreviewFileView[]>;
+  select(infoHash: string, fileIndex: number): Promise<void>;
+  stats(infoHash: string, fileIndex: number): Promise<PreviewStats>;
+  respond(infoHash: string, fileIndex: number, rangeHeader: string | undefined, head?: boolean): Promise<RangeResponse>;
+  localUrl(infoHash: string, fileIndex: number): Promise<string>;
+  restore(): Promise<number>;
+  addDownload(input: { source: string | Uint8Array; path: string; tags: string[] }): Promise<string>;
+  downloads(): Promise<DownloadInfo[]>;
+  pause(infoHash: string): Promise<void>;
+  resume(infoHash: string): Promise<void>;
+  remove(infoHash: string, deleteFiles: boolean): Promise<void>;
+  setLimits(limits: { downloadBytesPerSec: number | null; uploadBytesPerSec: number | null }): Promise<void>;
+  status(): Promise<EngineStatus>;
+  close(): Promise<void>;
 }
 
 export class TorrentEngineError extends Error {
   constructor(
-    readonly code: "INVALID_TORRENT" | "NO_METADATA" | "NOT_OPEN" | "NO_SUCH_FILE" | "NOT_FOUND",
+    readonly code: "INVALID_TORRENT" | "NO_METADATA" | "NOT_OPEN" | "NO_SUCH_FILE" | "NOT_FOUND" | "SUSPENDED",
     message: string,
   ) {
     super(message);
@@ -79,6 +119,8 @@ export interface DownloadInfo {
   /** "metadata" (finding the file list), "downloading", "seeding", "paused" or "error". */
   state: "metadata" | "downloading" | "seeding" | "paused" | "error";
   error: string | null;
+  /** Paused by the kill switch (the engine is suspended), not by anyone. */
+  suspended: boolean;
   progress: number;
   sizeBytes: number;
   downloadSpeed: number;
@@ -128,7 +170,7 @@ const MAX_RANGES = 120;
  *
  * A torrent can be both: "Add to library" on a stream turns that same torrent into a download.
  */
-export class TorrentEngine {
+export class TorrentEngine implements EngineApi {
   private client: WebTorrent | null = null;
   private loading: Promise<WebTorrent> | null = null;
   private readonly entries = new Map<string, Entry>();
@@ -138,6 +180,8 @@ export class TorrentEngine {
   private limits = { downloadBytesPerSec: -1, uploadBytesPerSec: -1 };
   private saver: NodeJS.Timeout | null = null;
   private closed = false;
+  private suspendedFor: string | null = null;
+  private suspendedAt: string | null = null;
 
   constructor(private readonly opts: TorrentEngineOptions) {}
 
@@ -151,15 +195,20 @@ export class TorrentEngine {
     this.loading ??= (async () => {
       const { default: WebTorrentClient } = await import("webtorrent");
       const open = (this.opts.discovery ?? "public") === "public";
-      const port = this.opts.port || (open ? await freePort() : 0);
+      const bound = this.opts.bound === true;
+      const port = this.opts.port || (open && !bound ? await freePort() : 0);
+      // WebRTC peers find addresses on every interface: never while bound (the tracker client honours wrtc: false).
+      if (bound) delete (globalThis as { WRTC?: unknown }).WRTC;
       const client = new WebTorrentClient({
         torrentPort: port,
         dht: open,
-        tracker: open,
-        lsd: open,
+        tracker: open ? (bound ? ({ wrtc: false } as unknown as boolean) : true) : false,
+        // Multicast on the LAN, outside the VPN.
+        lsd: open && !bound,
         utPex: open,
         // Local-only mode talks to known peers over TCP: WebTorrent tries uTP first and is slow to give up on it.
-        utp: open,
+        // uTP is a native module the binding can't reach.
+        utp: open && !bound,
         natUpnp: false, // don't open router ports behind the user's back
         natPmp: false,
         downloadLimit: this.limits.downloadBytesPerSec,
@@ -185,6 +234,7 @@ export class TorrentEngine {
 
   /** Starts WebTorrent on an entry's torrent (streams start with nothing selected; downloads with everything). */
   private async start(entry: Entry, source: string | Uint8Array): Promise<Torrent> {
+    if (this.suspendedFor) throw new TorrentEngineError("SUSPENDED", this.suspendedFor);
     const client = await this.wt();
     if (entry.torrent && !entry.torrent.destroyed) return entry.torrent;
     const download = entry.download;
@@ -195,6 +245,12 @@ export class TorrentEngine {
       ...(download?.saved.bitfield ? { bitfield: download.saved.bitfield } : {}),
     });
     entry.torrent = torrent;
+    // Restarted from its .torrent file (which has no peers): keep the peers its magnet link named (x.pe).
+    const magnet = download?.saved.source;
+    if (typeof magnet === "string" && source !== magnet) {
+      const peers = magnetPeers(magnet);
+      if (peers.length) torrent.once("infoHash", () => peers.forEach((p) => !torrent.destroyed && torrent.addPeer(p)));
+    }
     torrent.on("error", (err: Error) => {
       this.log(`Torrent ${entry.infoHash}: ${err.message}`);
       if (entry.download) entry.download.error = err.message;
@@ -313,12 +369,12 @@ export class TorrentEngine {
     return file;
   }
 
-  name(infoHash: string): string {
+  async name(infoHash: string): Promise<string> {
     return this.torrent(infoHash).name;
   }
 
   /** The torrent's video files, largest first (so the main feature comes before samples and extras). */
-  videoFiles(infoHash: string): PreviewFileView[] {
+  async videoFiles(infoHash: string): Promise<PreviewFileView[]> {
     return this.torrent(infoHash)
       .files.map((f, index) => ({ index, name: f.path.replace(/\\/g, "/"), sizeBytes: f.length }))
       .filter((f) => isVideoFile(f.name))
@@ -326,7 +382,7 @@ export class TorrentEngine {
   }
 
   /** Downloads this file in order in the background (reads still jump the queue); for a stream, nothing else. */
-  select(infoHash: string, fileIndex: number): void {
+  async select(infoHash: string, fileIndex: number): Promise<void> {
     const torrent = this.torrent(infoHash);
     this.file(infoHash, fileIndex);
     // A download already wants every file; don't drop the others.
@@ -340,7 +396,11 @@ export class TorrentEngine {
   }
 
   /** Status, body and headers for an HTTP request for a file, honouring Range (blueprint §8.3). */
-  respond(infoHash: string, fileIndex: number, rangeHeader: string | undefined, head = false): RangeResponse {
+  async respond(infoHash: string, fileIndex: number, rangeHeader: string | undefined, head = false): Promise<RangeResponse> {
+    return this.respondNow(infoHash, fileIndex, rangeHeader, head);
+  }
+
+  private respondNow(infoHash: string, fileIndex: number, rangeHeader: string | undefined, head = false): RangeResponse {
     const file = this.file(infoHash, fileIndex);
     const size = file.length;
     const headers: Record<string, string | number> = {
@@ -360,7 +420,7 @@ export class TorrentEngine {
     };
   }
 
-  stats(infoHash: string, fileIndex: number): PreviewStats {
+  async stats(infoHash: string, fileIndex: number): Promise<PreviewStats> {
     const torrent = this.torrent(infoHash);
     const file = this.file(infoHash, fileIndex);
     const pl = torrent.pieceLength;
@@ -409,7 +469,7 @@ export class TorrentEngine {
     }
     let r: RangeResponse;
     try {
-      r = this.respond(infoHash, Number(index), req.headers.range, req.method === "HEAD");
+      r = this.respondNow(infoHash, Number(index), req.headers.range, req.method === "HEAD");
     } catch {
       res.writeHead(404).end();
       return;
@@ -443,7 +503,7 @@ export class TorrentEngine {
       if (this.entries.has(s.infoHash)) continue;
       const entry = this.newEntry(s.infoHash, s.path, { saved: s, error: null, uploadedBefore: s.uploadedBytes }, false);
       this.entries.set(s.infoHash, entry);
-      if (!s.paused) {
+      if (!s.paused && !this.suspendedFor) {
         await this.start(entry, s.torrentFile ?? s.source).catch((err: Error) => {
           entry.download!.error = err.message;
         });
@@ -493,7 +553,8 @@ export class TorrentEngine {
     }
     await this.save(entry);
     this.ensureSaver();
-    if (!entry.torrent || entry.torrent.destroyed) await this.start(entry, input.source);
+    // Suspended (the kill switch): saved now, started when the engine wakes.
+    if (!this.suspendedFor && (!entry.torrent || entry.torrent.destroyed)) await this.start(entry, input.source);
     return infoHash;
   }
 
@@ -503,7 +564,7 @@ export class TorrentEngine {
     return entry;
   }
 
-  downloads(): DownloadInfo[] {
+  async downloads(): Promise<DownloadInfo[]> {
     return [...this.entries.values()].flatMap((entry) => (entry.download ? [this.info(entry, entry.download)] : []));
   }
 
@@ -515,7 +576,7 @@ export class TorrentEngine {
     const name = ready ? t!.name : s.name;
     const state: DownloadInfo["state"] = download.error
       ? "error"
-      : s.paused
+      : s.paused || this.suspendedFor
         ? "paused"
         : !ready
           ? "metadata"
@@ -528,6 +589,7 @@ export class TorrentEngine {
       name: name || entry.infoHash,
       state,
       error: download.error,
+      suspended: Boolean(this.suspendedFor),
       progress,
       sizeBytes: ready ? t!.length : s.sizeBytes,
       downloadSpeed: t ? Math.round(t.downloadSpeed) : 0,
@@ -561,7 +623,8 @@ export class TorrentEngine {
     download.saved.paused = false;
     download.error = null;
     await this.save(entry);
-    if (!entry.torrent || entry.torrent.destroyed) await this.start(entry, download.saved.torrentFile ?? download.saved.source);
+    // Suspended (the kill switch): it starts when the engine wakes.
+    if (!this.suspendedFor && (!entry.torrent || entry.torrent.destroyed)) await this.start(entry, download.saved.torrentFile ?? download.saved.source);
   }
 
   async remove(infoHash: string, deleteFiles: boolean): Promise<void> {
@@ -579,8 +642,62 @@ export class TorrentEngine {
     await this.stop(entry, deleteFiles);
   }
 
+  /**
+   * The kill switch: stops every torrent and closes every connection (progress saved), and refuses to start any
+   * until wake(). Downloads stay listed, as paused; streams end.
+   */
+  async suspend(reason: string): Promise<void> {
+    if (this.suspendedFor) {
+      this.suspendedFor = reason;
+      return;
+    }
+    this.suspendedFor = reason;
+    this.suspendedAt = new Date().toISOString();
+    this.log(`Torrents suspended: ${reason}`);
+    for (const entry of this.entries.values()) {
+      if (entry.download) {
+        await this.save(entry);
+        entry.download.uploadedBefore = entry.download.saved.uploadedBytes;
+      }
+      // A stream stops too (its reads fail); its pieces go when its viewer releases it, as usual.
+      await this.stop(entry, false);
+    }
+    // Every socket goes with the client (listening, DHT, trackers); a new one starts on wake.
+    const client = this.client ?? (this.loading ? await this.loading.catch(() => null) : null);
+    this.client = null;
+    this.loading = null;
+    if (client && !client.destroyed) await new Promise<void>((resolve) => client.destroy(() => resolve()));
+  }
+
+  /** Back from the kill switch: downloads that weren't paused by someone start again. */
+  async wake(): Promise<void> {
+    if (!this.suspendedFor) return;
+    this.suspendedFor = null;
+    this.suspendedAt = null;
+    this.log("Torrents resumed");
+    for (const entry of this.entries.values()) {
+      const download = entry.download;
+      if (!download || download.saved.paused || (entry.torrent && !entry.torrent.destroyed)) continue;
+      await this.start(entry, download.saved.torrentFile ?? download.saved.source).catch((err: Error) => {
+        download.error = err.message;
+      });
+    }
+  }
+
+  async status(): Promise<EngineStatus> {
+    const entries = [...this.entries.values()];
+    return {
+      network: null,
+      suspended: this.suspendedFor,
+      suspendedAt: this.suspendedAt,
+      port: this.client && !this.client.destroyed ? this.client.torrentPort || null : null,
+      downloads: entries.filter((e) => e.download).length,
+      streams: entries.filter((e) => e.refs > 0).length,
+    };
+  }
+
   /** Speed limits for everything the engine does, in bytes per second; null = unlimited. */
-  setLimits(limits: { downloadBytesPerSec: number | null; uploadBytesPerSec: number | null }): void {
+  async setLimits(limits: { downloadBytesPerSec: number | null; uploadBytesPerSec: number | null }): Promise<void> {
     this.limits = { downloadBytesPerSec: limits.downloadBytesPerSec ?? -1, uploadBytesPerSec: limits.uploadBytesPerSec ?? -1 };
     this.client?.throttleDownload(this.limits.downloadBytesPerSec);
     this.client?.throttleUpload(this.limits.uploadBytesPerSec);
@@ -605,6 +722,11 @@ export class TorrentEngine {
     this.client = null;
     if (client && !client.destroyed) await new Promise<void>((resolve) => client.destroy(() => resolve()));
   }
+}
+
+/** The peer addresses a magnet link names (x.pe=host:port). */
+function magnetPeers(magnet: string): string[] {
+  return [...magnet.matchAll(/[?&]x\.pe=([^&]+)/g)].map((m) => decodeURIComponent(m[1]!));
 }
 
 function selectAll(torrent: Torrent) {

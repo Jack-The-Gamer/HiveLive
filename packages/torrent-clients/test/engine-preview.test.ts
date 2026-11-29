@@ -43,8 +43,8 @@ afterAll(async () => {
 describe("TorrentEngine streaming", () => {
   it("opens a magnet and lists its videos, largest first", async () => {
     const hash = await engine.open(magnet);
-    expect(engine.name(hash)).toBe("Some Movie 2020");
-    const files = engine.videoFiles(hash);
+    expect(await engine.name(hash)).toBe("Some Movie 2020");
+    const files = await engine.videoFiles(hash);
     expect(files.map((f) => f.name)).toEqual(["Some Movie 2020/Some.Movie.2020.mkv", "Some Movie 2020/sample.mkv"]);
     expect(files[0]!.sizeBytes).toBe(movie.length);
     await engine.release(hash);
@@ -52,17 +52,17 @@ describe("TorrentEngine streaming", () => {
 
   it("streams byte ranges, fetching only what's read", async () => {
     const hash = await engine.open(magnet);
-    const file = engine.videoFiles(hash)[0]!.index;
+    const file = (await engine.videoFiles(hash))[0]!.index;
 
     const start = 2 * 1024 * 1024;
-    const r = engine.respond(hash, file, `bytes=${start}-${start + 99_999}`);
+    const r = await engine.respond(hash, file, `bytes=${start}-${start + 99_999}`);
     expect(r.status).toBe(206);
     expect(r.headers).toMatchObject({ "Content-Length": 100_000, "Content-Range": `bytes ${start}-${start + 99_999}/${movie.length}`, "Content-Type": "video/x-matroska" });
     const chunks: Buffer[] = [];
     for await (const c of r.body!) chunks.push(c as Buffer);
     expect(Buffer.concat(chunks).equals(movie.subarray(start, start + 100_000))).toBe(true);
 
-    const stats = engine.stats(hash, file);
+    const stats = await engine.stats(hash, file);
     expect(stats.sizeBytes).toBe(movie.length);
     expect(stats.progress).toBeGreaterThan(0);
     expect(stats.progress).toBeLessThan(0.5); // nothing selected: only the range was fetched
@@ -70,17 +70,17 @@ describe("TorrentEngine streaming", () => {
     expect(stats.ranges[0]![0]).toBeGreaterThan(0.5);
     expect(stats.peers).toBe(1);
 
-    expect(engine.respond(hash, file, `bytes=${movie.length}-`).status).toBe(416);
+    expect((await engine.respond(hash, file, `bytes=${movie.length}-`)).status).toBe(416);
     await engine.release(hash);
   });
 
   it("downloads the selected file in the background", async () => {
     const hash = await engine.open(magnet);
-    const file = engine.videoFiles(hash)[0]!.index;
-    engine.select(hash, file);
+    const file = (await engine.videoFiles(hash))[0]!.index;
+    await engine.select(hash, file);
     const deadline = Date.now() + 15_000;
-    while (!engine.stats(hash, file).done && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-    const stats = engine.stats(hash, file);
+    while (!(await engine.stats(hash, file)).done && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    const stats = await engine.stats(hash, file);
     expect(stats.done).toBe(true);
     expect(stats.ranges).toEqual([[0, 1]]);
     await engine.release(hash);
@@ -88,7 +88,7 @@ describe("TorrentEngine streaming", () => {
 
   it("serves FFmpeg over a local, token-protected URL", async () => {
     const hash = await engine.open(magnet);
-    const file = engine.videoFiles(hash)[0]!.index;
+    const file = (await engine.videoFiles(hash))[0]!.index;
     const url = await engine.localUrl(hash, file);
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[\w-]+\/[0-9a-f]{40}\/\d+$/);
 
@@ -107,7 +107,7 @@ describe("TorrentEngine streaming", () => {
     const b = await engine.open(magnet);
     expect(a).toBe(b);
     expect(engine.openCount()).toBe(1);
-    const file = engine.videoFiles(a)[0]!.index;
+    const file = (await engine.videoFiles(a))[0]!.index;
     for await (const _ of engine.read(a, file, { start: 0, end: 50_000 })) void _;
     expect(existsSync(join(root, "preview", a))).toBe(true);
 

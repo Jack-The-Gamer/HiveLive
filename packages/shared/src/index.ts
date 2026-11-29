@@ -6,6 +6,7 @@ export * from "./http-range.js";
 export * from "./indexers.js";
 export * from "./library.js";
 export * from "./metadata.js";
+export * from "./network.js";
 export * from "./notifications.js";
 export * from "./p2p-index.js";
 export * from "./playback.js";

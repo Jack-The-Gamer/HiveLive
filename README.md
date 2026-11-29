@@ -195,6 +195,7 @@ This runs HiveLive (API and worker, one process) on :3000 and the web app on htt
 | `pnpm lite` / `pnpm dev:lite` | Run on PGlite (see [Lite mode](#lite-mode-one-container)) |
 | `pnpm start` | Build the web app and run HiveLive the way the Docker image does |
 | `pnpm test:e2e` | End-to-end tests in a real browser (see [End-to-end tests](#end-to-end-tests)) |
+| `pnpm test:vpn` | Binding torrents to a "VPN" connection and its kill switch, in Linux containers on two Docker networks; needs Docker |
 | `pnpm test:linux` | All tests in a Linux container with FFmpeg, against the dev Postgres (needs `pnpm db:up`). Handy on Windows/macOS, or without a local FFmpeg; pass other pnpm args to run something else, e.g. `pnpm test:linux typecheck` |
 | `pnpm bench:transcodes` | How many videos this machine can convert at once (see [How many conversions at once](#how-many-conversions-at-once)) |
 | `pnpm db:migrate` | Create/apply a migration after editing `packages/db/prisma/schema.prisma` |
@@ -358,7 +359,7 @@ The mock only knows a handful of titles, and its data is labelled "(Mock data)".
 
 ### Streaming while downloading
 
-- **Turning it on:** an admin switches on **Settings → Streaming**. It's off by default, because HiveLive's server then connects to peers itself. If you use qBittorrent or Transmission behind a VPN, streaming doesn't go through it, so peers see the server's own IP address.
+- **Turning it on:** an admin switches on **Settings → Streaming**. It's off by default, because HiveLive's server then connects to peers itself. If you use qBittorrent or Transmission behind a VPN, streaming doesn't go through it unless you choose the VPN under **Network connection for torrents** (see [VPNs](#vpns)); otherwise peers see the server's own IP address.
 - **Watching:** **Stream** on a search result opens the player. HiveLive fetches the torrent's file list, picks the largest video, and starts playing after the first few seconds have downloaded. Pieces are fetched in order from wherever you're watching, so jumping ahead plays again after a short wait.
   - **Converting:** FFmpeg converts while it reads, as for library files (MKV, AC-3 audio and so on).
   - **Season packs:** a **Video** menu switches to another file in the torrent.
@@ -458,9 +459,25 @@ HiveLive downloads and seeds torrents itself, with the same engine that streams 
 - **Speed limits:** download and upload limits in the same place. They cover streaming too.
 - **Restarts:** downloads and seeding carry on after a restart, without downloading or checking files again (each torrent's progress is saved in the database).
 - **Incoming peers:** outgoing connections only, unless you set `TORRENT_PORT` and forward that port. Seeding works better with it.
-- **VPNs:** its traffic goes out from the HiveLive server. To keep downloads on a VPN, run HiveLive behind the VPN, or use qBittorrent tied to the VPN.
+- **VPNs:** choose the VPN's connection in Settings, with a kill switch. See [VPNs](#vpns).
 - **When to use qBittorrent or Transmission instead:** hundreds of torrents, very fast connections, finer seeding rules, or when the API and worker run as separate processes (`--role`), where the built-in client isn't available.
 - **Not yet:** a limit on how much to seed (ratio or time), and a cap on downloads running at once. Everything added downloads at the same time.
+
+### VPNs
+
+If you already use a VPN on the machine HiveLive runs on (a provider's app, or WireGuard), **Settings → Network connection for torrents** keeps torrent traffic on it, like qBittorrent's "network interface" setting ([addendum 3](docs/blueprint-addendum-3-vpn.md)).
+
+- **What it covers:** downloads, seeding and streaming. Metadata, subtitles, artwork and indexers stay on the normal connection. With qBittorrent or Transmission, it covers streaming only; set the same thing in that client for its downloads.
+- **Kill switch:** HiveLive checks the connection every couple of seconds. If it goes down (or loses its address), every torrent stops with its progress saved, and Downloads tells everyone why; nothing falls back to the normal connection. When the connection is back, downloads carry on.
+- **Status:** the connection's name, its address, whether it's up, whether the kill switch has paused anything, and the listening port. HiveLive never asks an outside service what your address is.
+- **How:** the torrent engine runs in a process of its own, where every connection it makes is bound to the VPN connection's address (peers, trackers, DHT, incoming connections). Switching the setting restarts that process; downloads carry on.
+- **Limits:**
+  - Use a VPN that carries all traffic (most do by default). If it doesn't route an address, connections to it fail rather than going out the normal way.
+  - Tracker names are looked up through the machine's normal DNS.
+  - uTP and WebRTC peers are off while a connection is chosen, so some swarms have fewer peers. Local peer discovery is off too.
+  - IPv4 only.
+- **Docker:** a container sees its own connections, not the host's. Run HiveLive's container behind a VPN container (Gluetun is common) instead.
+- **Tested** on Linux by `pnpm test:vpn` (two Docker networks; checks every connection's source address and the kill switch).
 
 ### How downloads flow
 

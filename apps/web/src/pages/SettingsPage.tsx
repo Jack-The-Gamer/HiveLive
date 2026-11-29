@@ -1,4 +1,5 @@
 import { DownloadClientSettings } from "../components/settings/DownloadClientSettings";
+import { TorrentNetworkSettings } from "../components/settings/TorrentNetworkSettings";
 import { IndexerSettings } from "../components/settings/IndexerSettings";
 import { P2pIndexSettings } from "../components/settings/P2pIndexSettings";
 import { MetadataSettings } from "../components/settings/MetadataSettings";
@@ -32,6 +33,7 @@ export function SettingsPage() {
           <IndexerSettings />
           <P2pIndexSettings />
           <DownloadClientSettings />
+          <TorrentNetworkSettings />
           <MetadataSettings />
           <SubtitleSettings />
           <PlaybackSettings />

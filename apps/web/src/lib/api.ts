@@ -2,6 +2,9 @@ import {
   API_PREFIX,
   capsToQuery,
   type BrowserCaps,
+  type TorrentNetworkInput,
+  type TorrentNetworkView,
+  type TorrentPauseNotice,
   type StreamSessionView,
   type ApiErrorBody,
   type AuthStatus,
@@ -122,7 +125,7 @@ export const api = {
 
   downloads: {
     list: () => request<DownloadView[]>("GET", "/downloads"),
-    clientStatus: () => request<{ configured: boolean }>("GET", "/downloads/client-status"),
+    clientStatus: () => request<{ configured: boolean; paused: TorrentPauseNotice | null }>("GET", "/downloads/client-status"),
     add: (resultId: string) => request<DownloadView>("POST", "/downloads", { resultId }),
     pause: (id: string) => request<DownloadView>("POST", `/downloads/${id}/pause`),
     resume: (id: string) => request<DownloadView>("POST", `/downloads/${id}/resume`),
@@ -277,6 +280,8 @@ export const api = {
     remove: () => request<void>("DELETE", "/settings/download-client"),
     test: (input: DownloadClientInput) =>
       request<DownloadClientTestResult>("POST", "/settings/download-client/test", input),
+    network: () => request<TorrentNetworkView>("GET", "/settings/download-client/network"),
+    saveNetwork: (input: TorrentNetworkInput) => request<TorrentNetworkView>("PUT", "/settings/download-client/network", input),
   },
 
   indexers: {

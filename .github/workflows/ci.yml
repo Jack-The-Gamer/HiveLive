@@ -82,6 +82,18 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: pnpm test:integration
 
+  # Binding torrents to a "VPN" connection and its kill switch (addendum 3), in containers on two Docker networks.
+  # Everything runs in the containers, so the runner needs only Node.
+  vpn:
+    name: VPN binding (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/test-vpn.mjs
+
   # Same tests on macOS, with Postgres from Homebrew (macOS runners can't run service containers).
   integration-macos:
     name: Integration (macOS)

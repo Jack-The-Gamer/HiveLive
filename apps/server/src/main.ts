@@ -108,7 +108,7 @@ if (args.background) {
 }
 
 // Starting the server: now load it.
-const [{ buildApp }, { loadConfig }, db, { createRuntime }, { SecretBox }, { BuiltinClient }, { TorrentEngine }, { startWorker }] = await Promise.all([
+const [{ buildApp }, { loadConfig }, db, { createRuntime }, { SecretBox }, { BuiltinClient }, { EngineProcess }, { startWorker }] = await Promise.all([
   import("@hivelive/api/app"),
   import("@hivelive/api/config"),
   import("@hivelive/db"),
@@ -160,10 +160,13 @@ await migrateDatabase(databaseUrl);
 const prisma = createPrismaClient(databaseUrl);
 const { kv, jobs } = createRuntime(prisma, databaseUrl);
 
-/** One torrent engine for streaming and the built-in download client, when the API and worker share this process. */
-let torrents: { engine: InstanceType<typeof TorrentEngine>; builtin: InstanceType<typeof BuiltinClient> } | undefined;
+/**
+ * One torrent engine for streaming and the built-in download client, when the API and worker share this process.
+ * It runs in a process of its own (EngineProcess), so it can be bound to a VPN's connection (addendum 3).
+ */
+let torrents: { engine: InstanceType<typeof EngineProcess>; builtin: InstanceType<typeof BuiltinClient> } | undefined;
 if (role === "all") {
-  const engine = new TorrentEngine({
+  const engine = new EngineProcess({
     previewRoot: join(config.cacheRoot, "preview"),
     port: config.preview.port,
     discovery: config.preview.discovery,
@@ -171,11 +174,14 @@ if (role === "all") {
     log: (m) => console.warn(m),
   });
   torrents = { engine, builtin: new BuiltinClient(engine) };
-  const restored = await engine.restore();
-  if (restored) console.log(`Built-in download client: ${restored} torrent(s) restored`);
 }
 
+// buildApp gives the engine its saved network connection, so restore it after.
 const app: Awaited<ReturnType<typeof buildApp>> | null = role === "worker" ? null : await buildApp({ config, prisma, kv, jobs, torrents });
+if (torrents) {
+  const restored = await torrents.engine.restore();
+  if (restored) console.log(`Built-in download client: ${restored} torrent(s) restored`);
+}
 const worker =
   role === "api" ? null : await startWorker({ prisma, kv, jobs, masterKey: config.masterKey, env, builtin: torrents?.builtin ?? null });
 // The worker's timers don't hold the process open on their own.

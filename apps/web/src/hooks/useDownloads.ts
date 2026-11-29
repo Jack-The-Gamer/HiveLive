@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { DownloadClientInput, DownloadClientSettingsView, DownloadView, ServerEvent } from "@hivelive/shared";
+import type { DownloadClientInput, DownloadClientSettingsView, DownloadView, ServerEvent, TorrentNetworkInput } from "@hivelive/shared";
 import { api } from "../lib/api";
 import { connectRealtime, disconnectRealtime } from "../lib/realtime";
 
@@ -8,6 +8,7 @@ export const downloadKeys = {
   list: ["downloads"] as const,
   clientStatus: ["downloads", "client-status"] as const,
   clientSettings: ["settings", "download-client"] as const,
+  network: ["settings", "download-client", "network"] as const,
 };
 
 function upsert(list: DownloadView[] | undefined, d: DownloadView): DownloadView[] | undefined {
@@ -20,8 +21,9 @@ export function useDownloads() {
   return useQuery({ queryKey: downloadKeys.list, queryFn: api.downloads.list });
 }
 
+/** Whether a client is connected, and whether the kill switch has paused torrents (checked every 15s). */
 export function useDownloadClientStatus() {
-  return useQuery({ queryKey: downloadKeys.clientStatus, queryFn: api.downloads.clientStatus, staleTime: 60_000 });
+  return useQuery({ queryKey: downloadKeys.clientStatus, queryFn: api.downloads.clientStatus, refetchInterval: 15_000 });
 }
 
 /** Keeps the downloads cache live from server events. Mount once, inside the signed-in layout. */
@@ -99,6 +101,22 @@ export function useRemoveDownloadClient() {
     mutationFn: api.downloadClient.remove,
     onSuccess: () => {
       qc.setQueryData<DownloadClientSettingsView>(downloadKeys.clientSettings, (old) => old && { ...old, client: null });
+      void qc.invalidateQueries({ queryKey: downloadKeys.clientStatus });
+    },
+  });
+}
+
+/** The connection torrent traffic may use (a VPN's), with its live status. */
+export function useTorrentNetwork() {
+  return useQuery({ queryKey: downloadKeys.network, queryFn: api.downloadClient.network, refetchInterval: 5_000 });
+}
+
+export function useSaveTorrentNetwork() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TorrentNetworkInput) => api.downloadClient.saveNetwork(input),
+    onSuccess: (data) => {
+      qc.setQueryData(downloadKeys.network, data);
       void qc.invalidateQueries({ queryKey: downloadKeys.clientStatus });
     },
   });

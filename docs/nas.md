@@ -88,7 +88,8 @@ Set these in `docker/.env` (copy `docker/.env.example` to create it):
 ## 4. The download client
 
 HiveLive downloads torrents itself, into `downloads/`, so there's nothing to set up. If you'd rather use
-qBittorrent or Transmission (for example one already tied to a VPN), choose it under **Settings → Download client**
+qBittorrent or Transmission (for example one already tied to a VPN; HiveLive in Docker can't bind to the host's
+VPN connection itself), choose it under **Settings → Download client**
 and point it at the same `downloads/` folder:
 
 - **In the same compose file:** uncomment the `qbittorrent` service. In HiveLive's **Settings → Download

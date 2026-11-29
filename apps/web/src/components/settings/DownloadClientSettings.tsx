@@ -116,7 +116,7 @@ export function DownloadClientSettings() {
         </h2>
         <p className="text-sm text-zinc-400">
           {isBuiltin
-            ? "HiveLive downloads and seeds torrents itself, so there's nothing else to install. Its traffic goes out from this server: to use a VPN, run HiveLive behind it, or use qBittorrent tied to the VPN."
+            ? "HiveLive downloads and seeds torrents itself, so there's nothing else to install. To keep its traffic on a VPN, choose the VPN's connection under Network connection for torrents."
             : `HiveLive hands downloads to ${name}, which does the downloading and seeding. ${copy!.setup}`}
         </p>
       </div>

@@ -83,6 +83,7 @@ A `BuiltinClient implements TorrentClient`, sharing one WebTorrent engine with p
 - **Limits to state plainly in the UI/README:** fine for a household; for hundreds of seeding torrents or very fast
   connections, an external client is better. Binding torrent traffic alone to a VPN interface is not something
   WebTorrent exposes; with the built-in client, route the whole app through the VPN (or use an external client).
+  (Superseded by addendum 3: the engine runs in its own process, which can be bound to a VPN's connection.)
 
 As built:
 - `PreviewEngine` became `TorrentEngine` (`@hivelive/torrent-clients/engine`), and `BuiltinClient` implements

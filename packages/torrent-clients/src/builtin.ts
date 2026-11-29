@@ -1,5 +1,5 @@
 import type { DownloadStatus } from "@hivelive/shared";
-import { TorrentEngineError, type DownloadInfo, type TorrentEngine } from "./engine/engine.js";
+import { TorrentEngineError, type DownloadInfo, type EngineApi } from "./engine/engine.js";
 import { TorrentClientError, type AddTorrentOptions, type TorrentClient, type TorrentInfo } from "./types.js";
 
 /** .torrent files are small; anything bigger isn't one. */
@@ -26,7 +26,7 @@ export interface BuiltinClientOptions {
  */
 export class BuiltinClient implements TorrentClient {
   constructor(
-    readonly engine: TorrentEngine,
+    readonly engine: EngineApi,
     private readonly options: BuiltinClientOptions = {},
   ) {}
 
@@ -78,8 +78,7 @@ export class BuiltinClient implements TorrentClient {
 
   async list(filter: { hashes?: string[]; tag?: string }): Promise<TorrentInfo[]> {
     const hashes = filter.hashes ? new Set(filter.hashes.map((h) => h.toLowerCase())) : null;
-    return this.engine
-      .downloads()
+    return (await this.engine.downloads())
       .filter((d) => (!hashes || hashes.has(d.infoHash)) && (!filter.tag || d.tags.includes(filter.tag)))
       .map((d) => ({
         hash: d.infoHash,
@@ -88,7 +87,7 @@ export class BuiltinClient implements TorrentClient {
         downloadSpeed: d.downloadSpeed,
         eta: d.eta,
         status: STATUS[d.state],
-        rawState: d.error ? `error: ${d.error}` : d.state,
+        rawState: d.error ? `error: ${d.error}` : d.suspended ? "paused: the network connection is down" : d.state,
         sizeBytes: d.sizeBytes,
         contentPath: d.contentPath,
         tags: d.tags,
@@ -121,6 +120,9 @@ export class BuiltinClient implements TorrentClient {
   /** Speed limits in KiB/s (null or 0 = unlimited). */
   configure(limits: { downloadLimitKib: number | null; uploadLimitKib: number | null }): void {
     const bytes = (kib: number | null) => (kib && kib > 0 ? kib * 1024 : null);
-    this.engine.setLimits({ downloadBytesPerSec: bytes(limits.downloadLimitKib), uploadBytesPerSec: bytes(limits.uploadLimitKib) });
+    // EngineProcess keeps the limits and gives them to a restarted engine, so a failure here loses nothing.
+    void this.engine
+      .setLimits({ downloadBytesPerSec: bytes(limits.downloadLimitKib), uploadBytesPerSec: bytes(limits.uploadLimitKib) })
+      .catch(() => {});
   }
 }

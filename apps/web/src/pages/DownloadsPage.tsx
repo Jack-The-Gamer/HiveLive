@@ -198,6 +198,16 @@ export function DownloadsPage() {
           )}
         </FormAlert>
       )}
+      {clientStatus?.paused && (
+        <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-200">
+          {clientStatus.paused.reason} They carry on when it's back.{" "}
+          {user?.role === "ADMIN" && (
+            <Link to="/settings" className="font-medium underline">
+              Network settings
+            </Link>
+          )}
+        </div>
+      )}
       {error && <FormAlert>{error.message}</FormAlert>}
       {isPending && <p className="text-sm text-zinc-500">Loading…</p>}
 

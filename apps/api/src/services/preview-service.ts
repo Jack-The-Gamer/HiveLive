@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import type { Prisma, PrismaClient } from "@hivelive/db";
 import { ffmpegStatus, probeFile } from "@hivelive/media";
-import { TorrentEngineError, type TorrentEngine, type RangeResponse } from "@hivelive/torrent-clients/engine";
+import { TorrentEngineError, type EngineApi, type RangeResponse } from "@hivelive/torrent-clients/engine";
 import {
   API_PREFIX,
   decidePlayback,
@@ -51,7 +51,7 @@ interface Session {
 
 export interface PreviewServiceDeps {
   prisma: PrismaClient;
-  engine: TorrentEngine;
+  engine: EngineApi;
   /** False when the engine is shared with the built-in download client (whoever made it closes it). */
   ownsEngine: boolean;
   indexers: IndexerService;
@@ -154,7 +154,7 @@ export class PreviewService {
         return;
       }
       s.infoHash = infoHash;
-      s.files = this.deps.engine.videoFiles(infoHash);
+      s.files = await this.deps.engine.videoFiles(infoHash);
       if (s.files.length === 0) return this.fail(s, "This torrent has no video files.");
       await this.choose(s, s.files[0]!.index);
     } catch (err) {
@@ -194,7 +194,7 @@ export class PreviewService {
     const infoHash = s.infoHash!;
     s.fileIndex = fileIndex;
     s.error = null;
-    engine.select(infoHash, fileIndex);
+    await engine.select(infoHash, fileIndex);
     await this.deps.transcodes.destroyFor(transcodeKey(s.id));
     if (s.probes.has(fileIndex)) {
       s.state = "ready";
@@ -264,11 +264,7 @@ export class PreviewService {
     }
     let stats: PreviewView["stats"] = null;
     if (s.infoHash && s.fileIndex !== null) {
-      try {
-        stats = this.deps.engine.stats(s.infoHash, s.fileIndex);
-      } catch {
-        stats = null;
-      }
+      stats = await this.deps.engine.stats(s.infoHash, s.fileIndex).catch(() => null);
     }
     return {
       id: s.id,
@@ -285,7 +281,7 @@ export class PreviewService {
   }
 
   /** The file over HTTP (byte ranges) for direct play in the browser. */
-  respond(id: string, userId: string, range: string | undefined, head: boolean): RangeResponse {
+  async respond(id: string, userId: string, range: string | undefined, head: boolean): Promise<RangeResponse> {
     const s = this.get(id, userId);
     const { infoHash, fileIndex } = this.ready(s);
     return this.deps.engine.respond(infoHash, fileIndex, range, head);

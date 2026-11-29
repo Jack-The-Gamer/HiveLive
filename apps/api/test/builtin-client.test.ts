@@ -8,7 +8,7 @@ import { prismaTorrentStore } from "@hivelive/db";
 import { capsToQuery, type BrowserCaps, type DownloadView, type PreviewView } from "@hivelive/shared";
 import { SecretBox } from "@hivelive/shared/node";
 import { BuiltinClient } from "@hivelive/torrent-clients";
-import { TorrentEngine } from "@hivelive/torrent-clients/engine";
+import { EngineProcess } from "@hivelive/torrent-clients/engine";
 import { createTestContext, type TestContext } from "./helpers.js";
 
 const root = mkdtempSync(join(tmpdir(), "hl-builtin-api-"));
@@ -17,7 +17,7 @@ const chrome: BrowserCaps = { mse: ["h264", "aac"], mp4: ["h264", "aac"], webm: 
 const movie = randomBytes(1_500_000);
 
 let ctx: TestContext;
-let engine: TorrentEngine;
+let engine: EngineProcess;
 let builtin: BuiltinClient;
 let seeder: WebTorrent;
 let magnet: string;
@@ -40,7 +40,7 @@ beforeAll(async () => {
   ctx = await createTestContext({
     env: { CACHE_ROOT: join(root, "cache"), DOWNLOADS_ROOT: downloadsRoot, PREVIEW_DISCOVERY: "magnet-peers" },
     torrents: (prisma) => {
-      engine = new TorrentEngine({
+      engine = new EngineProcess({
         previewRoot: join(root, "cache", "preview"),
         discovery: "magnet-peers",
         metadataTimeoutMs: 15_000,
@@ -102,7 +102,7 @@ describe("built-in download client", () => {
     const settings = await ctx.app.inject({ method: "GET", url: "/api/v1/settings/download-client", cookies: admin });
     expect(settings.json()).toEqual({ client: null, builtin: { available: true, defaultSavePath: downloadsRoot } });
     const status = await ctx.app.inject({ method: "GET", url: "/api/v1/downloads/client-status", cookies: admin });
-    expect(status.json()).toEqual({ configured: true });
+    expect(status.json()).toEqual({ configured: true, paused: null });
   });
 
   it("downloads a search result itself, into the downloads folder, and remembers it encrypted", async () => {
@@ -166,7 +166,7 @@ describe("built-in download client", () => {
 
     // Stopping the stream leaves the download alone.
     await ctx.app.inject({ method: "DELETE", url: `/api/v1/stream/preview/${id}`, cookies: admin });
-    expect(engine.openCount()).toBe(0);
+    expect((await engine.status()).streams).toBe(0);
     expect((await builtin.list({ hashes: [infoHash] }))[0]?.status).toBe("SEEDING");
   });
 });

@@ -133,7 +133,7 @@ describe("built-in download client", { timeout: 30_000 }, () => {
   it("turns a torrent being streamed into a download, keeping the same torrent", async () => {
     const r = releases[1]!;
     const hash = await engine.open(r.magnet);
-    const file = engine.videoFiles(hash)[0]!.index;
+    const file = (await engine.videoFiles(hash))[0]!.index;
     for await (const _ of engine.read(hash, file, { start: 0, end: 10_000 })) void _;
 
     await client.add({ source: r.magnet, tags: ["hivelive"], savePath: downloads });

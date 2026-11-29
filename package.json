@@ -20,6 +20,7 @@
     "test:integration": "pnpm -r --workspace-concurrency=1 --filter \"./apps/**\" test",
     "test:linux": "node scripts/test-linux.mjs",
     "test:lite": "node scripts/test-lite.mjs",
+    "test:vpn": "node scripts/test-vpn.mjs",
     "test:e2e": "pnpm --filter @hivelive/e2e e2e",
     "db:up": "docker compose --env-file .env -f docker/docker-compose.dev.yml up -d --wait",
     "db:down": "docker compose --env-file .env -f docker/docker-compose.dev.yml down",

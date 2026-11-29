@@ -113,7 +113,7 @@ describe("download client settings", () => {
     const settings = await ctx.app.inject({ method: "GET", url: "/api/v1/settings/download-client", cookies: member });
     expect(settings.statusCode).toBe(403);
     const status = await ctx.app.inject({ method: "GET", url: "/api/v1/downloads/client-status", cookies: member });
-    expect(status.json()).toEqual({ configured: true });
+    expect(status.json()).toEqual({ configured: true, paused: null });
   });
 });
 

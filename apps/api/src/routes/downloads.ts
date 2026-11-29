@@ -9,13 +9,13 @@ type IdParams = { Params: { id: string } };
  * Downloads are shared by the household: every signed-in user sees all of them. Pausing, resuming, organizing
  * and removing are for the person who added the download, or an admin.
  */
-export const downloadRoutes: FastifyPluginAsync<RouteDeps> = async (app, { downloads, guards }) => {
+export const downloadRoutes: FastifyPluginAsync<RouteDeps> = async (app, { downloads, network, guards }) => {
   app.addHook("preHandler", guards.requireAuth);
 
   app.get("/", () => downloads.list());
 
   /** Lets members know whether the Download button can work, without exposing settings. */
-  app.get("/client-status", async () => ({ configured: await downloads.hasClient() }));
+  app.get("/client-status", async () => ({ configured: await downloads.hasClient(), paused: await network.pauseNotice() }));
 
   app.post("/", limit("addDownload"), async (req, reply) => {
     const { resultId } = addDownloadSchema.parse(req.body);

@@ -45,7 +45,7 @@ export const previewRoutes: FastifyPluginAsync<RouteDeps> = async (app, { previe
   });
 
   app.get<IdParams>("/:id/file", async (req, reply) => {
-    const r = previews.respond(req.params.id, req.user!.id, req.headers.range, req.method === "HEAD");
+    const r = await previews.respond(req.params.id, req.user!.id, req.headers.range, req.method === "HEAD");
     reply.code(r.status).headers({ ...r.headers, "Cache-Control": "private, no-store" });
     return reply.send(r.body ?? undefined);
   });

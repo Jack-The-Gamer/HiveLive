@@ -40,7 +40,7 @@ import { notificationRoutes } from "./routes/notifications.js";
 import { NotificationService } from "./services/notification-service.js";
 import { PluginManager, prismaPluginStore } from "@hivelive/plugins";
 import { notificationPluginRoutes, pluginSettingsRoutes } from "./routes/settings-plugins.js";
-import { TorrentEngine } from "@hivelive/torrent-clients/engine";
+import { EngineProcess } from "@hivelive/torrent-clients/engine";
 import type { BuiltinClient } from "@hivelive/torrent-clients";
 import { join } from "node:path";
 import { LibraryService } from "./services/library-service.js";
@@ -50,6 +50,7 @@ import { metadataSettingsRoutes } from "./routes/settings-metadata.js";
 import { P2pIndexService } from "./services/p2p-index-service.js";
 import { p2pCoordinatorRoutes, p2pSettingsRoutes } from "./routes/p2p-index.js";
 import { updateSettingsRoutes } from "./routes/settings-updates.js";
+import { NetworkService } from "./services/network-service.js";
 import { UpdateService } from "./services/update-service.js";
 
 export interface AppDeps {
@@ -62,9 +63,9 @@ export interface AppDeps {
   /**
    * The torrent engine and built-in download client, shared with the worker when both run in this process
    * (the caller closes the engine). Without it, the API makes an engine for streaming only, and the built-in
-   * client is unavailable.
+   * client is unavailable. buildApp gives the engine the saved network connection (NetworkService.init).
    */
-  torrents?: { engine: TorrentEngine; builtin: BuiltinClient };
+  torrents?: { engine: EngineProcess; builtin: BuiltinClient };
   /** Test hook: swap indexer adapters or timeouts. */
   indexerOptions?: Pick<IndexerServiceDeps, "adapters" | "timeoutMs">;
   /** Test hook: told about every route as it's registered (the route-guard test checks each one). */
@@ -86,6 +87,7 @@ export interface RouteDeps extends AppDeps {
   playback: PlaybackService;
   transcodes: TranscodeManager;
   previews: PreviewService;
+  network: NetworkService;
   tracking: TrackingService;
   notifications: NotificationService;
   plugins: PluginManager;
@@ -162,16 +164,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const playback = new PlaybackService({ prisma: deps.prisma, probeQueue, hardware });
   const transcodes = new TranscodeManager({ cacheRoot: deps.config.cacheRoot, maxSessions: deps.config.maxTranscodes, log: app.log, hardware });
   app.addHook("onClose", () => transcodes.closeAll());
+  const engine =
+    deps.torrents?.engine ??
+    new EngineProcess({
+      previewRoot: join(deps.config.cacheRoot, "preview"),
+      port: deps.config.preview.port,
+      discovery: deps.config.preview.discovery,
+      log: (m) => app.log.warn(m),
+    });
+  // Torrent traffic on the chosen connection only (addendum 3), from the engine's first start.
+  const network = new NetworkService({ prisma: deps.prisma, engine });
+  await network.init();
   const previews = new PreviewService({
     prisma: deps.prisma,
-    engine:
-      deps.torrents?.engine ??
-      new TorrentEngine({
-        previewRoot: join(deps.config.cacheRoot, "preview"),
-        port: deps.config.preview.port,
-        discovery: deps.config.preview.discovery,
-        log: (m) => app.log.warn(m),
-      }),
+    engine,
     ownsEngine: !deps.torrents,
     indexers,
     downloads,
@@ -216,6 +222,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     playback,
     transcodes,
     previews,
+    network,
     tracking,
     notifications,
     plugins,
