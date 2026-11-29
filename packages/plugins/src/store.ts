@@ -20,6 +20,7 @@ export interface PluginStore {
   /** Insert or update what's on disk; keeps enabled and lastError. New plugins start disabled. */
   save(row: Pick<PluginRow, "id" | "name" | "kind" | "version" | "manifest">): Promise<void>;
   update(id: string, data: Partial<Pick<PluginRow, "enabled" | "lastError" | "errorAt">>): Promise<void>;
+  remove(id: string): Promise<void>;
 }
 
 export function prismaPluginStore(prisma: PrismaClient): PluginStore {
@@ -32,6 +33,9 @@ export function prismaPluginStore(prisma: PrismaClient): PluginStore {
     },
     async update(id, data) {
       await prisma.plugin.updateMany({ where: { id }, data });
+    },
+    async remove(id) {
+      await prisma.plugin.deleteMany({ where: { id } });
     },
   };
 }
@@ -49,6 +53,9 @@ export function memoryPluginStore(): PluginStore & { rows: Map<string, PluginRow
     async update(id, data) {
       const existing = rows.get(id);
       if (existing) rows.set(id, { ...existing, ...data });
+    },
+    async remove(id) {
+      rows.delete(id);
     },
   };
 }

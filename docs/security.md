@@ -61,6 +61,7 @@ Per client IP, and each row has its own counter (`apps/api/src/lib/rate-limits.t
 | Saving or testing a webhook | 10 per minute |
 | Publishing to this server's P2P index | 20 per minute |
 | Searching this server's P2P index | 60 per minute |
+| Uploading a plugin | 10 per minute |
 
 Behind a proxy, client IPs come from `X-Forwarded-For` only when `TRUST_PROXY=true`. Set it only when HiveLive
 is reachable through your reverse proxy alone; otherwise anyone could pick their own IP. Counts are kept in the

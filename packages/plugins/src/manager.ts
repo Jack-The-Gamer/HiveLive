@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import {
   pluginManifestSchema,
@@ -11,6 +12,7 @@ import {
   type PluginView,
 } from "@hivelive/shared";
 import { checkWebhookUrl } from "@hivelive/shared/node";
+import { readPluginPackage } from "./package.js";
 import type { PluginStore } from "./store.js";
 
 export class PluginError extends Error {
@@ -215,6 +217,64 @@ export class PluginManager {
     this.log.warn(`Plugin ${id} switched off: ${reason}`);
     await this.opts.store.update(id, { enabled: false, lastError: reason, errorAt: new Date() });
     await this.stop(id, `switched off: ${reason}`);
+  }
+
+  // ---- installing ----
+
+  /**
+   * Installs a plugin from an uploaded .zip (see readPluginPackage), or updates the one with the same id. The
+   * folder is written to a hidden temporary name first and then renamed into place, so a half-written plugin is
+   * never picked up. New plugins start switched off. An update that changes what the plugin is or which hosts it
+   * can reach is switched off too, so an admin looks at it again.
+   */
+  async install(zip: Uint8Array): Promise<{ id: string; updated: boolean; switchedOff: boolean }> {
+    const { manifest, files } = readPluginPackage(zip);
+    const dir = resolve(this.opts.dir);
+    const target = join(dir, manifest.id);
+    const incoming = join(dir, `.incoming-${randomBytes(6).toString("hex")}`);
+    try {
+      for (const [name, bytes] of files) {
+        const path = resolve(incoming, name);
+        if (!path.startsWith(incoming + sep)) throw new PluginError(`Unsafe path in the plugin: ${name}`);
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, bytes);
+      }
+      const updated = existsSync(target);
+      if (updated) {
+        const old = join(dir, `.replaced-${randomBytes(6).toString("hex")}`);
+        await rename(target, old);
+        await rename(incoming, target);
+        await rm(old, { recursive: true, force: true });
+      } else {
+        await rename(incoming, target);
+      }
+      await this.stop(manifest.id, "The plugin was updated");
+
+      const before = await this.opts.store.get(manifest.id);
+      const was = before?.manifest as PluginManifest | undefined;
+      const sameHosts = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((h) => b.includes(h));
+      const switchedOff = Boolean(before?.enabled && (was?.kind !== manifest.kind || !sameHosts(was?.allowedHosts, manifest.allowedHosts)));
+      if (switchedOff) await this.opts.store.update(manifest.id, { enabled: false, lastError: null, errorAt: null });
+      await this.scan();
+      this.log.info(`Plugin ${manifest.id} ${manifest.version} ${updated ? "updated" : "installed"}`);
+      return { id: manifest.id, updated, switchedOff };
+    } finally {
+      await rm(incoming, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /** Stops a plugin and deletes its folder and record. Also clears out a folder that never loaded. */
+  async uninstall(id: string): Promise<void> {
+    const dir = resolve(this.opts.dir);
+    const folder = resolve(dir, id);
+    // Only a direct subfolder, and never one of the hidden ones install() uses.
+    if (id.startsWith(".") || dirname(folder) !== dir) throw new PluginError("No plugin with that id");
+    if (!(await this.opts.store.get(id)) && !existsSync(folder)) throw new PluginError("No plugin with that id");
+    await this.stop(id, "The plugin was removed");
+    await rm(folder, { recursive: true, force: true });
+    await this.opts.store.remove(id);
+    this.problems.delete(id);
+    this.log.info(`Plugin ${id} removed`);
   }
 
   // ---- running ----

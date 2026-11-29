@@ -9,6 +9,7 @@ import {
   type RecommendedResponse,
   type DownloadClientInput,
   type DownloadClientSettingsView,
+  type PluginInstallResult,
   type DownloadClientTestResult,
   type DownloadClientView,
   type DownloadView,
@@ -57,12 +58,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** JSON in and out; a Blob body (a file upload) is sent as it is, with its own content type. */
+async function request<T>(method: string, path: string, body?: unknown, contentType = "application/json"): Promise<T> {
+  const raw = body instanceof Blob;
   const res = await fetch(`${API_PREFIX}${path}`, {
     method,
     credentials: "same-origin",
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? undefined : { "Content-Type": contentType },
+    body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;
 
@@ -192,6 +195,9 @@ export const api = {
   plugins: {
     list: () => request<{ dir: string; plugins: PluginView[] }>("GET", "/settings/plugins"),
     setEnabled: (id: string, enabled: boolean) => request<PluginView>("PUT", `/settings/plugins/${id}`, { enabled }),
+    /** Installs or updates a plugin from its .zip. */
+    install: (file: Blob) => request<PluginInstallResult>("POST", "/settings/plugins", file, "application/zip"),
+    remove: (id: string) => request<void>("DELETE", `/settings/plugins/${encodeURIComponent(id)}`),
   },
 
   metadataSettings: {

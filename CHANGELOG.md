@@ -2,7 +2,21 @@
 
 ## Unreleased
 
-One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)), phases A and B: one runtime with no Redis, and a built-in download client.
+One app ([addendum 2](docs/blueprint-addendum-2-one-app.md)), phases A to C and the start of D: one runtime with no Redis, a built-in download client, plugins installed from the browser, and a portable build.
+
+### Windows installer
+- `pnpm package --installer` builds a Windows installer (Inno Setup 6): per user with no admin prompt, Start menu shortcuts to open and stop HiveLive, and (on by default) starting it in the background at sign-in. Updating stops the running copy first; uninstalling keeps your data.
+- `--background` starts HiveLive with no window, logging to `logs/hivelive.log` in the data folder, and `--stop` shuts a running one down cleanly.
+
+### Portable build
+- `pnpm package` builds a folder that runs HiveLive with nothing else installed: its own Node, the app, the web app and (with `--ffmpeg`) FFmpeg. The launcher opens HiveLive in the browser. Data goes in the usual per-user folder for the OS, with settings in `settings.env` there.
+- The portable build is about 385 MB on Windows (it was 928 MB): HiveLive's code is compiled to JavaScript, only what the app loads is kept, and a shared FFmpeg build is recommended.
+- HiveLive applies database migrations to a Postgres server itself, recorded the way `prisma migrate deploy` records them, so the Prisma CLI is no longer needed to run HiveLive (it's only used in development).
+- `media/`, `downloads/`, `cache/` and `plugins/` now default to inside `DATA_DIR` (they were relative to the repo or the working folder). Nothing changes for a checkout (`DATA_DIR` is `./data`) or Docker (which sets them).
+
+### Plugins
+- **Install from file** in Settings → Plugins: upload a plugin's `.zip` to install it, or a newer one to update it. **Remove** deletes one (not while an indexer uses it). Copying a folder into the plugins folder still works.
+- Uploads are checked before anything is written: plain paths only, code, manifest and docs files only, and size limits. An update that reaches different hosts is switched off until an admin turns it on again.
 
 ### Downloads
 - **Built-in download client:** HiveLive downloads and seeds torrents itself, so qBittorrent and Transmission are now optional. It's used whenever no other client is chosen, so downloads work on a fresh install. Settings → Download client sets its folder and speed limits.

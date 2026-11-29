@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@hivelive/db": "workspace:*",
-    "@hivelive/shared": "workspace:*"
+    "@hivelive/shared": "workspace:*",
+    "fflate": "^0.8.3"
   },
   "devDependencies": {
     "vitest": "^4.1.12"

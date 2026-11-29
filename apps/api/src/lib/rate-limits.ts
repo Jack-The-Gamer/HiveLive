@@ -17,6 +17,8 @@ export const RATE_LIMITS = {
   p2pAnnounce: { max: 20, timeWindow: "1 minute" },
   /** Other HiveLive servers searching this index. */
   p2pSearch: { max: 60, timeWindow: "1 minute" },
+  /** Uploading a plugin (unpacked and checked on the server). */
+  pluginInstall: { max: 10, timeWindow: "1 minute" },
 } as const;
 
 export const limit = (name: keyof typeof RATE_LIMITS) => ({

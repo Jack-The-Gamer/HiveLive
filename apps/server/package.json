@@ -9,7 +9,8 @@
     "dev:lite": "node --watch --import tsx src/main.ts --lite",
     "start": "tsx src/main.ts",
     "start:lite": "tsx src/main.ts --lite",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@hivelive/api": "workspace:*",
@@ -17,7 +18,10 @@
     "@hivelive/runtime": "workspace:*",
     "@hivelive/shared": "workspace:*",
     "@hivelive/torrent-clients": "workspace:*",
-    "@hivelive/worker": "workspace:*",
-    "tsx": "^4.20.6"
+    "@hivelive/worker": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15",
+    "vitest": "^4.1.12"
   }
 }

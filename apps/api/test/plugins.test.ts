@@ -1,11 +1,12 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { strToU8, zipSync } from "fflate";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { NotificationPluginView, PluginView, SearchResponse } from "@hivelive/shared";
+import type { NotificationPluginView, PluginInstallResult, PluginView, SearchResponse } from "@hivelive/shared";
 import { createTestContext, type TestContext } from "./helpers.js";
 import { startMockTorznab } from "./mock-torznab.js";
 
@@ -127,5 +128,59 @@ describe("notification plugins", () => {
     expect(JSON.parse(sent.body)).toMatchObject({ title: "HiveLive is connected", priority: 8 });
     const row = await ctx.prisma.notificationSettings.findFirstOrThrow();
     expect(row.webhookUrlEnc).not.toContain("good-token"); // stored encrypted
+  });
+});
+
+describe("installing from the browser", () => {
+  const upload = (body: Uint8Array | Buffer, contentType = "application/zip") =>
+    ctx.app.inject({ method: "POST", url: "/api/v1/settings/plugins", cookies: admin, headers: { "content-type": contentType }, payload: Buffer.from(body) });
+  const pluginZip = (version: string) =>
+    zipSync({
+      "uploaded-echo/manifest.json": strToU8(JSON.stringify({ id: "uploaded-echo", name: "Uploaded echo", kind: "indexer", version, needsApiKey: false })),
+      "uploaded-echo/index.js": readFileSync(join(examples, "torznab-search", "index.js")),
+    });
+
+  it("installs, updates and removes a plugin", async () => {
+    const first = await upload(pluginZip("1.0.0"));
+    expect(first.statusCode).toBe(201);
+    expect(first.json() as PluginInstallResult).toMatchObject({ updated: false, switchedOff: false, plugin: { id: "uploaded-echo", status: "disabled" } });
+    expect(existsSync(join(pluginsDir, "uploaded-echo", "index.js"))).toBe(true);
+    expect((await enable("uploaded-echo")).statusCode).toBe(200);
+
+    const second = await upload(pluginZip("1.0.1"));
+    expect(second.statusCode).toBe(200);
+    expect(second.json() as PluginInstallResult).toMatchObject({ updated: true, switchedOff: false, plugin: { version: "1.0.1", enabled: true, status: "ready" } });
+
+    const indexer = await ctx.prisma.indexerConfig.create({ data: { name: "Uploaded", type: "plugin:uploaded-echo", baseUrl: "http://example.test", apiKeyEnc: "x" } });
+    const inUse = await ctx.app.inject({ method: "DELETE", url: "/api/v1/settings/plugins/uploaded-echo", cookies: admin });
+    expect(inUse.statusCode).toBe(409);
+    expect(inUse.json().error.message).toMatch(/"Uploaded" uses this plugin/);
+
+    await ctx.prisma.indexerConfig.delete({ where: { id: indexer.id } });
+    expect((await ctx.app.inject({ method: "DELETE", url: "/api/v1/settings/plugins/uploaded-echo", cookies: admin })).statusCode).toBe(204);
+    expect(existsSync(join(pluginsDir, "uploaded-echo"))).toBe(false);
+    const { plugins } = (await req("GET", "/settings/plugins")).json() as { plugins: PluginView[] };
+    expect(plugins.map((p) => p.id)).not.toContain("uploaded-echo");
+    expect((await ctx.app.inject({ method: "DELETE", url: "/api/v1/settings/plugins/uploaded-echo", cookies: admin })).statusCode).toBe(404);
+  });
+
+  it("refuses what isn't a plugin, and is for admins only", async () => {
+    const junk = await upload(Buffer.from("not a zip"));
+    expect(junk.statusCode).toBe(422);
+    expect(junk.json().error).toMatchObject({ code: "BAD_PLUGIN", message: "That isn't a valid .zip file." });
+    expect((await upload(zipSync({ "run.sh": strToU8("rm -rf /") }))).json().error.message).toMatch(/only contain .js, .json/);
+    expect((await upload(Buffer.alloc(3 * 1024 * 1024))).statusCode).toBe(413);
+    expect((await upload(Buffer.from("{}"), "application/json")).statusCode).toBe(415);
+
+    const member = await ctx.signIn("MEMBER");
+    const asMember = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/settings/plugins",
+      cookies: member,
+      headers: { "content-type": "application/zip" },
+      payload: Buffer.from(pluginZip("1.0.0")),
+    });
+    expect(asMember.statusCode).toBe(403);
+    expect(existsSync(join(pluginsDir, "uploaded-echo"))).toBe(false);
   });
 });

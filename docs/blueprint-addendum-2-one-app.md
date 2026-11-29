@@ -1,7 +1,7 @@
 # HiveLive — Networked Media Manager
 ## Project Blueprint Addendum 2: One App (installer → add indexers → go)
 
-Status: **accepted; Phases A and B done (2026-11-28).** Decisions 1 and 2 are settled; 3–6 are open. Where this conflicts with
+Status: **accepted; Phases A, B and C done, Phase D under way: portable build and Windows installer done (2026-11-28).** Decisions 1 and 2 are settled; 3–6 are open. Where this conflicts with
 `blueprint.md`, the decisions in [Decisions](#decisions) settle it.
 
 ## Goal
@@ -24,7 +24,7 @@ Most of the pieces exist:
 |---|---|
 | One process, no database server | **Done (Phase A):** `apps/server` runs API + worker + web in one process; with no `DATABASE_URL` it uses PGlite. |
 | A torrent engine inside HiveLive | **Done (Phase B):** `TorrentEngine` (WebTorrent) streams and runs the built-in download client. |
-| Indexers without Jackett/Prowlarr | Generic Torznab works for sites that offer a Torznab API. Indexer **plugins** exist, but install by copying folders. |
+| Indexers without Jackett/Prowlarr | Generic Torznab works for sites that offer a Torznab API. **Done (Phase C):** indexer plugins install from the browser. |
 | Video conversion | Needs FFmpeg installed separately (Docker images include it). |
 | Install | Docker Compose, or from source with Node + pnpm. |
 
@@ -101,7 +101,7 @@ As built:
   active downloads, UPnP/NAT-PMP, and events instead of the 2-second sync poll (polling the in-process engine is
   cheap).
 
-### Phase C — Indexers in the app
+### Phase C — Indexers in the app — done
 
 - **Install plugins from the browser:** Settings → Plugins → "Install from file" (a `.zip` with `manifest.json`), and
   optionally "from URL". Same sandbox and admin-only switch as today. This lets users add indexers they choose
@@ -109,6 +109,16 @@ As built:
 - **First-run step "Add an indexer"** offering: Torznab URL + API key, Prowlarr/Jackett (if they have one), or an
   installed plugin.
 - **Not planned:** a Jackett-format site-definitions engine (Decision 2).
+
+As built:
+- `POST /settings/plugins` takes the `.zip` as the body (`application/zip`, 2 MB at most); `readPluginPackage`
+  checks it in memory (safe paths only, code/manifest/docs file types, 50 files, 5 MB unpacked, a valid manifest
+  and its entry) before anything is written. `PluginManager.install` writes it to a hidden folder and renames it
+  into place. `DELETE /settings/plugins/:id` removes one, refused while an indexer uses it.
+- **Updates:** uploading a plugin whose id is installed replaces it. An update that changes its kind or
+  `allowedHosts` is switched off for an admin to review; otherwise it stays on and the new code loads.
+- **No install from URL:** the server never fetches plugin code, and an admin can download a zip as easily.
+- **The first-run step moves to Phase E**, with the rest of the first-run flow.
 
 ### Phase D — Bundle everything and package
 
@@ -122,9 +132,55 @@ As built:
 - **Installers:** Windows `.exe`/`.msi`, macOS `.dmg`, Linux AppImage + `.deb`. They install HiveLive as a background
   service that starts at login/boot, plus a shortcut (and a tray icon, see Decision 4) that opens it in the browser.
 - **Updates:** the app checks for a new release and tells the admin; installing it is a download + run, not silent.
-- **Data folder:** the OS's usual place (`%ProgramData%\HiveLive`, `~/Library/Application Support/HiveLive`,
-  `/var/lib/hivelive` or `~/.local/share/hivelive`), changeable in setup. Holds the database, `master.key`, cache,
+- **Data folder:** the OS's usual per-user place (`%LOCALAPPDATA%\HiveLive`, `~/Library/Application Support/HiveLive`,
+  `~/.local/share/hivelive`; see Progress below), changeable in setup. Holds the database, `master.key`, cache,
   plugins; media and downloads default under it.
+
+Progress:
+- **D1, portable build — done.** `pnpm package` (`scripts/package.mjs`) builds `dist/hivelive-<version>-<os>-<arch>/`:
+  the Node binary, `app/` from `pnpm deploy --prod` (with `prisma generate` run inside it, since deploy skips
+  `@hivelive/db`'s postinstall), the built web app, FFmpeg from `--ffmpeg <folder>` with its licence files, and a
+  launcher (`hivelive.cmd` / `hivelive`) that sets `HIVELIVE_HOME`. With that set, `apps/server` defaults to
+  production, port 8080, the per-user data folder, the bundled web app and FFmpeg, reads `DATA_DIR/settings.env`
+  instead of a checkout's `.env`, and `--open` opens the browser (or only does that if HiveLive is already
+  running). Everyone gets `media/`, `downloads/`, `cache/` and `plugins/` inside `DATA_DIR` by default now.
+  Not bundled with esbuild: the app still runs TypeScript through tsx, like the Docker image. Checked on Windows
+  x64 (healthy, web app served, NVENC through the bundled FFmpeg).
+- **Data folder (decided):** per user (`%LOCALAPPDATA%\HiveLive`, `~/Library/Application Support/HiveLive`,
+  `~/.local/share/hivelive`), not system-wide, so installing needs no admin rights and HiveLive runs as the person
+  who installed it. A machine-wide service can come later for headless boxes (Docker covers those today).
+- **D2, installers — Windows done; macOS and Linux next (with D3, since they're built and tested on their own OS):**
+  - Windows: Inno Setup 6 (`installer/windows/hivelive.iss`, built by `pnpm package --installer`), per user with no
+    admin prompt, into `%LOCALAPPDATA%\Programs\HiveLive`; about 95 MB. Start menu "HiveLive" (`--background --open`)
+    and "Stop HiveLive" (`--stop`); start at sign-in through a Startup-folder shortcut (`--background`): no
+    scheduled task, service wrapper or VBScript needed. Updates stop the running copy first (`PrepareToInstall`);
+    uninstalling stops it and keeps the data folder. Tested here: install, background start with no window, a
+    second start detected, update while running, uninstall while running, all shortcuts removed.
+  - The app side (`apps/server/src/control.ts`): `--background` re-runs the same command detached and hidden, its
+    output in `DATA_DIR/logs/hivelive.log` (set aside past 10 MB); `--stop` asks the running one to shut down
+    cleanly over a named pipe (Windows) or a socket in the data folder, never by killing it (PGlite could be
+    mid-write). `main.ts` answers these before loading the server's modules (under a second on Windows).
+  - Packages need a flat `node_modules` with no links for installers and archives: `pnpm deploy` runs with
+    `node-linker=hoisted`. (pnpm's usual layout uses junctions, which Inno Setup follows, and its hidden hoisting
+    folder linked back into the checkout.) A packaged build is recognised by `hivelive-package.json`, since
+    shortcuts can't set `HIVELIVE_HOME`.
+  - Still to do: macOS `.dmg` with a LaunchAgent; Linux AppImage and `.deb` with a systemd user unit. Unsigned
+    until Decision 5.
+- **D3, CI builds — next:** a release workflow building each OS/CPU on its own runner, with FFmpeg builds fetched
+  by pinned version and checked against the publisher's checksums. BtbN's GPL shared builds cover Windows x64 and
+  Linux x64/ARM64; macOS needs another source (to be chosen).
+- **D4, update check — next.**
+- **Size — done:** 928 MB → 385 MB on Windows x64 (Node 89 MB, `app/` 108 MB, FFmpeg 188 MB).
+  - HiveLive applies Postgres migrations itself (`migrateDatabase`: each pending `migration.sql`, recorded in Prisma's
+    `_prisma_migrations` with Prisma's checksum and advisory lock, so `prisma migrate dev/status` treat them as their
+    own), so the Prisma CLI is a dev dependency and isn't shipped (with its engines, `effect` and TypeScript, ~165 MB).
+  - The package keeps only packages reachable from the app (dependencies, optional dependencies, required peers):
+    pnpm installs optional peers too. It drops `@prisma/client`'s engines for other databases and edge runtimes
+    (~75 MB), source maps, type declarations and readmes.
+  - HiveLive's packages are compiled to JavaScript at package time (esbuild, file by file, as tsx did), so `tsx`
+    and esbuild aren't shipped; `tsx` is a dev dependency (Docker still runs through it).
+  - FFmpeg: a GPL shared build (BtbN `win64-gpl-shared` 9.1 tested: 188 MB, x264 and NVENC working) instead of a
+    static "full" build (435 MB), whose libraries are linked into both programs.
 
 ### Phase E — First run
 

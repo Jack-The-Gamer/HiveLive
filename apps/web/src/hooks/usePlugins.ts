@@ -19,6 +19,28 @@ export function useSetPluginEnabled() {
   });
 }
 
+export function useInstallPlugin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: Blob) => api.plugins.install(file),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: pluginKeys.list });
+      void qc.invalidateQueries({ queryKey: pluginKeys.notification });
+    },
+  });
+}
+
+export function useRemovePlugin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.plugins.remove(id),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: pluginKeys.list });
+      void qc.invalidateQueries({ queryKey: pluginKeys.notification });
+    },
+  });
+}
+
 /** Enabled notification plugins (any user). */
 export function useNotificationPlugins() {
   return useQuery({ queryKey: pluginKeys.notification, queryFn: api.notifications.plugins, staleTime: 60_000 });

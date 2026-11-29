@@ -19,10 +19,12 @@
     "@electric-sql/pglite": "0.5.10",
     "@hivelive/shared": "workspace:*",
     "@prisma/client": "^6.17.1",
-    "pglite-prisma-adapter": "0.6.1",
-    "prisma": "^6.17.1"
+    "pg": "^8.23.1",
+    "pglite-prisma-adapter": "0.6.1"
   },
   "devDependencies": {
-    "dotenv-cli": "^10.0.0"
+    "@types/pg": "^8.23.1",
+    "dotenv-cli": "^10.0.0",
+    "prisma": "^6.19.3"
   }
 }

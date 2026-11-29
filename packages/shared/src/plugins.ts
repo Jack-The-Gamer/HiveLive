@@ -68,6 +68,15 @@ export interface PluginView {
   errorAt: string | null;
 }
 
+/** POST /settings/plugins: what was installed. */
+export interface PluginInstallResult {
+  plugin: PluginView;
+  /** It replaced an installed plugin with the same id. */
+  updated: boolean;
+  /** It was on, and the update changed what it is or which hosts it can reach, so it's off until switched on again. */
+  switchedOff: boolean;
+}
+
 /** What members see about enabled notification plugins, to fill in their own settings. */
 export interface NotificationPluginView {
   id: string;

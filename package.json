@@ -27,6 +27,7 @@
     "db:studio": "pnpm --filter @hivelive/db studio",
     "start": "pnpm --filter @hivelive/web build && pnpm --filter @hivelive/server start",
     "lite": "pnpm --filter @hivelive/web build && pnpm --filter @hivelive/server start:lite",
+    "package": "node scripts/package.mjs",
     "docker:up": "docker compose -f docker/docker-compose.yml up -d --build",
     "docker:down": "docker compose -f docker/docker-compose.yml down",
     "mock:indexer": "node scripts/mock-indexer.mjs",
@@ -38,6 +39,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.7.2",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
     "webtorrent": "^3.0.21"
   }

@@ -40,7 +40,9 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
 - **One app** ([addendum 2](docs/blueprint-addendum-2-one-app.md)), so Docker, qBittorrent and Jackett/Prowlarr become optional:
   - done: one process, no Redis (phase A)
   - done: a [built-in download client](#the-built-in-download-client), used unless you choose qBittorrent or Transmission (phase B)
-  - next: installing indexer plugins from the browser, bundled FFmpeg, installers, and a first-run flow
+  - done: installing and removing plugins from the browser (phase C)
+  - started (phase D): a [portable build](#portable-build) with its own Node and FFmpeg, and a [Windows installer](#windows-installer)
+  - next: macOS and Linux installers and builds for every platform (in CI), update checks, and a first-run flow
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): HiveLive and Postgres containers. Recommended when several people use it at once, or for big libraries.
@@ -203,6 +205,36 @@ This runs HiveLive (API and worker, one process) on :3000 and the web app on htt
 | `pnpm mock:transmission` | Fake Transmission, the same but on port 9091 |
 | `pnpm mock:metadata` | Fake TMDB + AniList + OpenSubtitles on port 8095 (see below) |
 | `pnpm mock:seeder` | Shares local videos over BitTorrent, for trying Stream (see below) |
+| `pnpm package` | A portable build for this OS and CPU (see [Portable build](#portable-build)) |
+
+### Portable build
+
+`pnpm package` builds a folder that runs HiveLive with nothing else installed (no Node, pnpm or Docker): `dist/hivelive-<version>-<os>-<arch>/`. It's the base the installers (addendum 2, phase D) will wrap.
+
+```bash
+pnpm package --ffmpeg C:/ffmpeg/bin
+```
+
+- **`--ffmpeg`:** the folder with `ffmpeg` and `ffprobe` to bundle (licence files beside it come too). Prefer a GPL **shared** build, such as BtbN's `win64-gpl-shared` / `linux64-gpl-shared`: its libraries are stored once instead of inside both programs, which halves FFmpeg's size, and they're copied from beside the programs or from `../lib`. A static build works too. Not FFmpeg from a package manager (apt, Homebrew): it depends on the system's libraries. HiveLive needs a GPL build (software H.264 encoding uses x264). Without `--ffmpeg`, the build uses FFmpeg from PATH.
+- **`--node`:** the Node binary to bundle (default: the one running the script). `--out` picks the folder.
+- **Inside:** `hivelive.cmd` (Windows) or `hivelive` (macOS/Linux), `node`, `app/` (the server with only what it loads at runtime, compiled to JavaScript), `web/`, `ffmpeg/bin/`, `README.txt` and the licence.
+- **Running it:** the launcher starts HiveLive on http://localhost:8080 and opens it in the browser, or just opens it if it's already running. Its window shows the log; closing it stops HiveLive.
+- **Data:** in the usual per-user folder: `%LOCALAPPDATA%\HiveLive` on Windows, `~/Library/Application Support/HiveLive` on macOS, `~/.local/share/hivelive` on Linux. Settings go in `settings.env` there (the same names as `.env`, e.g. `API_PORT=8096`). A packaged build never reads a checkout's `.env`.
+- **One platform per build:** Prisma's engine, argon2 and WebTorrent's network modules are native, so build on each OS and CPU you want a package for.
+- **Size (Windows x64):** about 385 MB unpacked with a shared FFmpeg build: Node 89 MB, the app 108 MB, FFmpeg 188 MB. To keep it small, the build leaves out the Prisma CLI (HiveLive applies migrations itself), anything only optional peer dependencies pull in, Prisma's engines for other databases and edge runtimes, source maps, type declarations and readmes, and the TypeScript loader.
+
+### Windows installer
+
+`pnpm package --ffmpeg <folder> --installer` also builds `dist/hivelive-<version>-windows-x64-setup.exe` (about 95 MB) from the portable build, with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`; the script finds it, or set `ISCC`). The script is `installer/windows/hivelive.iss`.
+
+- **Per user, no admin prompt:** it installs into `%LOCALAPPDATA%\Programs\HiveLive`; data stays in `%LOCALAPPDATA%\HiveLive`.
+- **Start menu:** **HiveLive** starts it in the background if it isn't running and opens it in the browser; **Stop HiveLive** shuts it down.
+- **Start at sign-in** (on by default): a shortcut in the Startup folder starts it in the background, with no window. Its log is `logs\hivelive.log` in the data folder.
+- **Updating:** run a newer installer. It stops the running HiveLive cleanly first, then replaces the app.
+- **Uninstalling** (Settings → Apps) stops it and removes the app and shortcuts. Your data folder stays; delete it yourself if you want everything gone.
+- **Unsigned** for now, so Windows SmartScreen warns before it runs (choose **More info → Run anyway**).
+
+The app side, usable from any build: `--background` starts HiveLive as a hidden process logging to `DATA_DIR/logs/hivelive.log` (or does nothing if it's already running) and returns at once; `--stop` asks a running one to shut down cleanly, through a local pipe only your user can reach (stopping it by killing the process could leave the database half-written); `--open` opens it in the browser.
 
 ### End-to-end tests
 
@@ -360,14 +392,14 @@ The end-to-end tests check this (`apps/e2e/tests/accessibility.spec.ts` runs axe
 
 Plugins add indexers and notification channels HiveLive doesn't have built in (blueprint §11). [`examples/plugins/`](examples/plugins/) has two working ones (a Torznab indexer and a Gotify notifier) and explains how to write your own.
 
-- **Installing:** copy the plugin's folder into the plugins folder (`PLUGINS_DIR`: `data/plugins` from source, `/data/plugins` in Docker). Then open **Settings → Plugins**, click **Refresh** and switch it on. Plugins start switched off, and only admins can turn them on.
+- **Installing:** in **Settings → Plugins**, click **Install from file** and choose the plugin's `.zip`, then switch it on. (Copying the plugin's folder into the plugins folder, `PLUGINS_DIR`, and clicking **Refresh** works too.) Plugins start switched off, and only admins can install them or turn them on. Uploading a newer version updates it; **Remove** deletes it. See [`examples/plugins`](examples/plugins/README.md#installing) for what a plugin `.zip` may contain.
 - **Using them:**
   - indexer plugins appear as a type in **Add an indexer**
   - notification plugins appear under **Send to** in **Settings → Notifications**, where each user fills in their own settings (secrets are stored encrypted)
 - **Isolation:** each plugin runs in its own worker thread, in a JavaScript context with no access to files, `process` or `require`, and with `eval` turned off. It can only fetch from the hosts its manifest lists, plus the addresses typed into its settings (an indexer's URL, a notification plugin's URL fields, which get the same checks as webhooks).
 - **Automatic switch-off:** HiveLive switches a plugin off when it hangs (15 s), crashes, runs out of memory (64 MB), fails to load, reaches for an undeclared host, or returns results in the wrong shape. **Settings → Plugins** shows the reason.
 - **Caveat:** the isolation is meant to stop careless plugins, not to guarantee safety against one written to do harm. Only install plugins you trust.
-- **Not yet:** metadata plugins (they're recognized but can't be switched on), and installing from the browser.
+- **Not yet:** metadata plugins (they're recognized but can't be switched on), and installing from a URL.
 
 ### Discover
 
@@ -485,7 +517,7 @@ examples/plugins/  Example plugins and how to write one
 - The WebTorrent engine runs inside the API process (blueprint: in the worker), so its streams can be served without a hop between processes. The player polls the stream's status every 2 seconds instead of subscribing over Socket.IO.
 - HiveLive has its own download client (addendum 2, phase B; blueprint: qBittorrent or Transmission only). It's WebTorrent, the engine streaming already used, so "Add to library" keeps the streamed torrent. With qBittorrent or Transmission, "Add to library" downloads the torrent again there, since that client may run on another machine. The WebTorrent engine runs in the one HiveLive process, so the built-in client isn't available when the API and worker run separately (`--role`).
 - "Because you watched X" shows one row per title (up to three) rather than one interleaved row, and there's no Settings page for starring genres yet: genre rows come from favorites and watch history (blueprint §10, "new releases followed").
-- Plugins: the built-in adapters (Jackett, Prowlarr, TMDB...) implement the same interfaces but run in-process, not in the sandbox. A plugin that throws an error stays on (the error is shown like any adapter error); hanging, crashing or misbehaving switches it off (blueprint: any throw disables it). Plugins are installed by copying folders; there's no upload or delete in the UI.
+- Plugins: the built-in adapters (Jackett, Prowlarr, TMDB...) implement the same interfaces but run in-process, not in the sandbox. A plugin that throws an error stays on (the error is shown like any adapter error); hanging, crashing or misbehaving switches it off (blueprint: any throw disables it). Plugins are installed by uploading a `.zip` (or copying a folder); there's no install from a URL, so the server never fetches plugin code.
 - Webhooks are set per user (Settings → Notifications) rather than per followed show (blueprint: a webhook URL on each `NotificationRule`). New episodes come from re-reading followed shows' episode lists on TMDB/AniList, not from TVDB/TMDB calendars.
 - Watch progress is saved per media file (`PUT /api/v1/watch/files/:fileId/progress`), since that's what the player knows; the server works out whether it's a movie or an episode. Favorites are `PUT`/`DELETE /api/v1/watch/favorites/:id` (blueprint: `POST`/`DELETE /favorites/:id`).
 - Hardware acceleration is detected by test encodes (not by probing devices), and decoding falls back to the CPU per file when the GPU can't decode a codec. The image includes Intel's VA-API driver, so in Docker Intel GPUs are best used through VA-API; QSV is only tried if VA-API isn't available.

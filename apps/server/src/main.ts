@@ -8,38 +8,101 @@
  *   - --role api / --role worker run the two halves as separate processes on one Postgres server, for big
  *     installs. The default, --role all, runs both. Split, the built-in download client isn't available (it
  *     needs the API and worker in one process), so use qBittorrent or Transmission.
+ *   - --open opens HiveLive in the browser once it's up, or straight away if it's already running.
+ *   - --background starts it as a hidden process logging to DATA_DIR/logs/hivelive.log (unless it's already
+ *     running) and returns; --stop asks a running one to shut down cleanly. Shortcuts and installers use these.
+ *   - Data: DATA_DIR (./data in a checkout; the OS's usual per-user folder in a packaged build), holding the
+ *     database, master.key, media/, downloads/, cache/ and plugins/ unless those are set on their own, and an
+ *     optional settings.env with any of the settings an .env file takes.
+ *
+ * Only light modules are imported up front: --stop, --background and "already running" answer before the
+ * server's own modules load, so a shortcut's window is gone in a moment.
  */
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import type { Server } from "node:net";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { buildApp } from "@hivelive/api/app";
-import { loadConfig } from "@hivelive/api/config";
-import { createPrismaClient, isPgliteUrl, migrateDatabase, prismaTorrentStore } from "@hivelive/db";
-import { createRuntime } from "@hivelive/runtime";
-import { findWorkspaceRoot, loadWorkspaceEnv, resolveDataPath, SecretBox } from "@hivelive/shared/node";
-import { BuiltinClient } from "@hivelive/torrent-clients";
-import { TorrentEngine } from "@hivelive/torrent-clients/engine";
-import { startWorker } from "@hivelive/worker";
+import { findWorkspaceRoot, loadWorkspaceEnv, resolveDataPath } from "@hivelive/shared/node";
+import { backgroundLog, controlPath, listenForStop, requestStop, startDetached } from "./control.js";
+import {
+  applyDefaults,
+  browserUrl,
+  dataFolderDefaults,
+  defaultDataDir,
+  healthUrl,
+  isRunning,
+  openBrowser,
+  packagedDefaults,
+  packagedHome,
+} from "./packaged.js";
 
 const { values: args } = parseArgs({
   options: {
     role: { type: "string", default: "all" },
     /** PGlite in DATA_DIR/db even if DATABASE_URL is set (in a dev checkout, .env points at the dev Postgres). */
     lite: { type: "boolean", default: false },
+    open: { type: "boolean", default: false },
+    background: { type: "boolean", default: false },
+    stop: { type: "boolean", default: false },
   },
 });
 const role = args.role as "all" | "api" | "worker";
 if (!["all", "api", "worker"].includes(role)) throw new Error(`--role must be all, api or worker (got ${args.role}).`);
 
-loadWorkspaceEnv();
-const dataDir = resolveDataPath(process.env.DATA_DIR || "./data");
+/** A packaged build's folder (scripts/package.mjs), with node, app/, web/ and ffmpeg/. */
+const home = packagedHome();
+// A checkout's .env is for development; a packaged build uses settings.env (below), even when it sits inside one.
+if (!home) loadWorkspaceEnv();
+const dataDir = resolveDataPath(process.env.DATA_DIR || (home ? defaultDataDir() : "./data"));
 try {
   mkdirSync(dataDir, { recursive: true });
   accessSync(dataDir, constants.W_OK);
 } catch {
   throw new Error(`Can't write to the data folder ${dataDir}. In Docker, set PUID/PGID to the user that owns it (\`id\` shows them).`);
 }
+// An installed HiveLive has no .env: its settings go in DATA_DIR/settings.env. Like .env, it never overrides
+// what's already set, and it comes before the defaults below so it can change them.
+const settingsFile = join(dataDir, "settings.env");
+if (existsSync(settingsFile)) process.loadEnvFile(settingsFile);
+if (home) applyDefaults(process.env, packagedDefaults(home));
+applyDefaults(process.env, dataFolderDefaults(dataDir));
+
+if (args.stop) {
+  const result = await requestStop(controlPath(dataDir));
+  console.log(result === "stopped" ? "HiveLive stopped." : "HiveLive isn't running.");
+  process.exit(0);
+}
+
+// Where it listens: the same defaults as the API's config (API_HOST, API_PORT), read before that loads.
+const host = process.env.API_HOST || "127.0.0.1";
+const port = Number(process.env.API_PORT) || 3000;
+const url = browserUrl(host, port);
+if ((args.open || args.background) && role !== "worker" && (await isRunning(healthUrl(host, port)))) {
+  // Already running (e.g. started at sign-in): just show it.
+  console.log(`HiveLive is already running at ${url}`);
+  if (args.open) openBrowser(url);
+  process.exit(0);
+}
+if (args.background) {
+  const logFile = backgroundLog(dataDir);
+  startDetached(logFile);
+  console.log(`HiveLive is starting in the background (log: ${logFile}).`);
+  process.exit(0);
+}
+
+// Starting the server: now load it.
+const [{ buildApp }, { loadConfig }, db, { createRuntime }, { SecretBox }, { BuiltinClient }, { TorrentEngine }, { startWorker }] = await Promise.all([
+  import("@hivelive/api/app"),
+  import("@hivelive/api/config"),
+  import("@hivelive/db"),
+  import("@hivelive/runtime"),
+  import("@hivelive/shared/node"),
+  import("@hivelive/torrent-clients"),
+  import("@hivelive/torrent-clients/engine"),
+  import("@hivelive/worker"),
+]);
+const { createPrismaClient, isPgliteUrl, migrateDatabase, prismaTorrentStore } = db;
 
 const databaseUrl = (!args.lite && process.env.DATABASE_URL) || `pglite:${join(dataDir, "db")}`;
 if (isPgliteUrl(databaseUrl) && role !== "all") {
@@ -82,7 +145,7 @@ const prisma = createPrismaClient(databaseUrl);
 const { kv, jobs } = createRuntime(prisma, databaseUrl);
 
 /** One torrent engine for streaming and the built-in download client, when the API and worker share this process. */
-let torrents: { engine: TorrentEngine; builtin: BuiltinClient } | undefined;
+let torrents: { engine: InstanceType<typeof TorrentEngine>; builtin: InstanceType<typeof BuiltinClient> } | undefined;
 if (role === "all") {
   const engine = new TorrentEngine({
     previewRoot: join(config.cacheRoot, "preview"),
@@ -103,6 +166,7 @@ const worker =
 const keepAlive = role === "worker" ? setInterval(() => {}, 1 << 30) : null;
 
 const log = (m: string) => (app ? app.log.info(m) : console.log(m));
+let control: Server | null = null;
 let closing = false;
 async function shutdown(signal: string) {
   if (closing) return;
@@ -116,6 +180,8 @@ async function shutdown(signal: string) {
   await jobs.close();
   await kv.close();
   await prisma.$disconnect();
+  // Last: whoever asked to stop waits until the pipe goes away.
+  await new Promise<void>((resolve) => (control ? control.close(() => resolve()) : resolve()));
   process.exit(0);
 }
 process.on("SIGINT", () => void shutdown("SIGINT"));
@@ -131,3 +197,10 @@ if (app) {
   }
 }
 log(`HiveLive (${role === "all" ? "API, worker and web" : role}): database ${where}${app && !config.webRoot ? "; web app not built, API only" : ""}`);
+if (app) log(`Open ${url} in a browser. Data folder: ${dataDir}`);
+// One HiveLive per data folder can be stopped with --stop (installers and the "Stop HiveLive" shortcut use it).
+if (role === "all") {
+  control = await listenForStop(controlPath(dataDir), () => void shutdown("Stop request"));
+  if (!control) log("Another HiveLive is using this data folder; --stop will reach that one, not this.");
+}
+if (args.open && app) openBrowser(url);

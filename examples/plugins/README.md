@@ -7,13 +7,19 @@ Plugins add indexers and notification channels that HiveLive doesn't have built 
 
 ## Installing
 
-1. Copy the plugin's folder into HiveLive's plugins folder (`PLUGINS_DIR`, by default `data/plugins`, or `/data/plugins` in Docker). The folder name must match the plugin's `id`.
-2. In **Settings → Plugins**, click **Refresh** and turn the plugin on. Plugins start switched off.
+1. In **Settings → Plugins**, click **Install from file** and choose the plugin's `.zip` (an admin only). Or copy the plugin's folder into HiveLive's plugins folder (`PLUGINS_DIR`, by default `data/plugins`, or `/data/plugins` in Docker) and click **Refresh**; the folder name must match the plugin's `id`.
+2. Turn the plugin on. Plugins start switched off.
 3. Use it:
    - **Indexer plugins** appear as a type when you add an indexer (Settings → Indexers).
    - **Notification plugins** appear under **Send to** in Settings → Notifications, for every user.
 
-To remove a plugin, delete its folder.
+**Updating:** install the newer `.zip` the same way. If the new version reaches different hosts (`allowedHosts`) or is a different kind of plugin, it's switched off until you turn it on again.
+
+**Removing:** **Remove** next to the plugin (or delete its folder). An indexer plugin can't be removed while an indexer uses it.
+
+### Making the .zip
+
+Zip the plugin's folder (or just its files): `manifest.json` must be at the top of the zip or inside its one folder. HiveLive accepts up to 2 MB zipped and 5 MB unpacked, at most 50 files, and only `.js`, `.cjs`, `.mjs`, `.json`, `.md` and `.txt` files plus README, LICENSE, NOTICE and CHANGELOG. Paths with `..`, absolute paths and backslashes are refused.
 
 Only install plugins you trust. Each runs isolated (see below), but the isolation is meant to stop mistakes, not to guarantee safety against a plugin written to do harm.
 

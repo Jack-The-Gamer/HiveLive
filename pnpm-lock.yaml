@@ -15,6 +15,9 @@ importers:
       '@types/node':
         specifier: ^24.7.2
         version: 24.19.2
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -66,19 +69,28 @@ importers:
       socket.io:
         specifier: ^4.8.1
         version: 4.8.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
-      tsx:
-        specifier: ^4.20.6
-        version: 4.23.15
       zod:
         specifier: ^4.1.12
         version: 4.6.7
     devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       pino-pretty:
         specifier: ^13.1.2
         version: 13.2.0
       socket.io-client:
         specifier: ^4.8.1
         version: 4.8.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@24.19.2)(vite@7.3.7(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
@@ -100,6 +112,9 @@ importers:
       '@playwright/test':
         specifier: ^1.65.0
         version: 1.65.0
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -124,9 +139,13 @@ importers:
       '@hivelive/worker':
         specifier: workspace:*
         version: link:../worker
+    devDependencies:
       tsx:
-        specifier: ^4.20.6
+        specifier: ^4.23.15
         version: 4.23.15
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@24.19.2)(vite@7.3.7(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
 
   apps/web:
     dependencies:
@@ -205,6 +224,34 @@ importers:
         specifier: ^3.0.21
         version: 3.0.21(bare-buffer@3.7.1)(bare-url@2.5.6)
 
+  dist/hivelive-0.1.0-windows-x64/app/node_modules/.pnpm/@hivelive+db@file+packages+_b27b9d8fb0ee9c5a5239c7dbbe1d9b71/node_modules/@hivelive/db:
+    dependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.10
+        version: 0.5.10
+      '@hivelive/shared':
+        specifier: workspace:*
+        version: link:../../../../../../../../../packages/shared
+      '@prisma/client':
+        specifier: 6.19.3
+        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      pglite-prisma-adapter:
+        specifier: 0.6.1
+        version: 0.6.1(@electric-sql/pglite@0.5.10)(@prisma/client@6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3))
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      dotenv-cli:
+        specifier: ^10.0.0
+        version: 10.0.0
+      prisma:
+        specifier: ^6.19.3
+        version: 6.19.3(typescript@5.9.3)
+
   packages/db:
     dependencies:
       '@electric-sql/pglite':
@@ -216,16 +263,22 @@ importers:
       '@prisma/client':
         specifier: ^6.17.1
         version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       pglite-prisma-adapter:
         specifier: 0.6.1
         version: 0.6.1(@electric-sql/pglite@0.5.10)(@prisma/client@6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3))
-      prisma:
-        specifier: ^6.17.1
-        version: 6.19.3(typescript@5.9.3)
     devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       dotenv-cli:
         specifier: ^10.0.0
         version: 10.0.0
+      prisma:
+        specifier: ^6.19.3
+        version: 6.19.3(typescript@5.9.3)
 
   packages/indexer-adapters:
     dependencies:
@@ -271,6 +324,9 @@ importers:
       '@hivelive/shared':
         specifier: workspace:*
         version: link:../shared
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
     devDependencies:
       vitest:
         specifier: ^4.1.12
@@ -1576,6 +1632,9 @@ packages:
   fetch-blob@3.2.0:
     resolution: {integrity: sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==}
     engines: {node: ^12.20 || >= 14.13}
+
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
 
   filename-reserved-regex@3.0.0:
     resolution: {integrity: sha512-hn4cQfU6GOT/7cFHXBqeBg2TbrMBgdD0kcjLhvSQYYwm3s4B6cjvBfb7nBALJLAXqmU5xajSa7X2NnUud/VCdw==}
@@ -3895,6 +3954,8 @@ snapshots:
     dependencies:
       node-domexception: 1.0.0
       web-streams-polyfill: 3.3.3
+
+  fflate@0.8.3: {}
 
   filename-reserved-regex@3.0.0: {}
 

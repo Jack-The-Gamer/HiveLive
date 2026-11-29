@@ -28,12 +28,15 @@
     "@node-rs/argon2": "^2.0.2",
     "fastify": "^5.6.1",
     "socket.io": "^4.8.1",
-    "tsx": "^4.20.6",
     "zod": "^4.1.12"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "fflate": "^0.8.3",
+    "pg": "^8.23.1",
     "pino-pretty": "^13.1.2",
     "socket.io-client": "^4.8.1",
+    "tsx": "^4.23.15",
     "vitest": "^4.1.12",
     "webtorrent": "^3.0.21"
   }
