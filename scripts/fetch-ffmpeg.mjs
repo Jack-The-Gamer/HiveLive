@@ -83,8 +83,10 @@ async function fetchBtbn(key, out) {
     rmSync(archive, { force: true });
     fail(`${asset.file}: SHA-256 is ${actual}, expected ${asset.sha256}. Not using it.`);
   }
-  // tar unpacks both: Windows 10+ ships bsdtar, which reads zips.
-  const r = spawnSync("tar", ["-xf", archive, "-C", out], { stdio: "inherit" });
+  // tar unpacks both. On Windows, its own (bsdtar, since Windows 10 1803), which reads zips: the GNU tar Git Bash
+  // puts first on PATH takes "D:\..." for a remote host.
+  const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  const r = spawnSync(tar, ["-xf", archive, "-C", out], { stdio: "inherit" });
   if (r.status !== 0) fail(`Couldn't unpack ${archive}`);
   return bin;
 }

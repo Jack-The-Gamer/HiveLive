@@ -60,7 +60,10 @@ jobs:
 
       - name: FFmpeg
         id: ffmpeg
-        run: echo "bin=$(node scripts/fetch-ffmpeg.mjs)" >> "$GITHUB_OUTPUT"
+        # Assigned first: a failure inside echo "$(...)" wouldn't stop the step.
+        run: |
+          bin="$(node scripts/fetch-ffmpeg.mjs)"
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
 
       - name: Package and installer
         run: pnpm package --ffmpeg "${{ steps.ffmpeg.outputs.bin }}" --installer

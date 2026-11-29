@@ -185,6 +185,10 @@ function prune(dir, unused) {
 
 // Fail early on a bad FFmpeg folder rather than after the slow steps.
 let ffmpegDir = null;
+if (args.ffmpeg === "") {
+  console.error("--ffmpeg was given an empty folder (did fetching FFmpeg fail?). Leave it out to build without FFmpeg.");
+  process.exit(1);
+}
 if (args.ffmpeg) {
   ffmpegDir = resolve(args.ffmpeg);
   for (const tool of ["ffmpeg", "ffprobe"]) {

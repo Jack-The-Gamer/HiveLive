@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSync } from "node:fs";
 import { createConnection, createServer, type Server } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** The stop pipe for a data folder: one HiveLive per data folder. */
 export function controlPath(dataDir: string, platform: NodeJS.Platform = process.platform): string {
@@ -22,8 +22,12 @@ export function controlPath(dataDir: string, platform: NodeJS.Platform = process
 
 /** Listens for "stop" on the pipe. Returns null if another HiveLive already has it. */
 export async function listenForStop(path: string, onStop: () => void): Promise<Server | null> {
-  // A socket file left by a HiveLive that didn't shut down cleanly (not a thing on Windows).
-  if (!path.startsWith("\\\\") && existsSync(path) && !(await isListening(path))) rmSync(path, { force: true });
+  if (!path.startsWith("\\\\")) {
+    // A socket is a file in the data folder (a Windows named pipe isn't): the folder must exist.
+    mkdirSync(dirname(path), { recursive: true });
+    // A socket file left by a HiveLive that didn't shut down cleanly.
+    if (existsSync(path) && !(await isListening(path))) rmSync(path, { force: true });
+  }
   const server = createServer((socket) => {
     socket.setEncoding("utf8");
     socket.on("error", () => {});

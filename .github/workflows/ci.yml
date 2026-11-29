@@ -154,6 +154,8 @@ jobs:
         run: |
           cp .env.example .env
           sed -i "s|^HIVELIVE_MASTER_KEY=.*|HIVELIVE_MASTER_KEY=$HIVELIVE_MASTER_KEY|; s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=ci-password|" .env
+          # HiveLive checks it can write to its data folder at startup; the container runs as PUID (1000).
+          mkdir -p hivelive-data && chmod 777 hivelive-data
           docker compose up -d --build --wait
           curl -fsS http://127.0.0.1:8080/api/v1/health
           curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'

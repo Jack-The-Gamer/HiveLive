@@ -46,11 +46,10 @@ try {
   check(/already running/.test(hivelive("--background").stdout), "a second start sees it running");
   const exe = process.platform === "win32" ? ".exe" : "";
   const ffmpeg = join(home, "ffmpeg", "bin", `ffmpeg${exe}`);
+  check(existsSync(ffmpeg), "FFmpeg is bundled");
   if (existsSync(ffmpeg)) {
     const v = spawnSync(ffmpeg, ["-hide_banner", "-encoders"], { encoding: "utf8" });
     check(v.status === 0 && /libx264/.test(v.stdout), "bundled FFmpeg runs and has x264");
-  } else {
-    console.log("--   no bundled FFmpeg");
   }
   const stopped = hivelive("--stop");
   check(/stopped/.test(stopped.stdout) && !(await up()), "--stop shuts it down");
