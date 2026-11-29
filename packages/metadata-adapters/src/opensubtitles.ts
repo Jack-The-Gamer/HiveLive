@@ -4,7 +4,7 @@ import { MetadataError } from "./types.js";
 
 export const OPENSUBTITLES_API_URL = "https://api.opensubtitles.com/api/v1";
 /** OpenSubtitles asks every app to identify itself in the User-Agent. */
-const USER_AGENT = "HiveLive v0.2.0";
+const USER_AGENT = "HiveLive v0.2.1";
 
 export interface OpenSubtitlesOptions {
   apiKey: string;
