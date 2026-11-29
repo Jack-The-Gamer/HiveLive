@@ -81,6 +81,10 @@ export class DownloadService {
       localPath: c.localPath,
       downloadLimitKib: c.downloadLimitKib,
       uploadLimitKib: c.uploadLimitKib,
+      seedRatio: c.seedRatio,
+      seedHours: c.seedHours,
+      maxActive: c.maxActive,
+      mapPort: c.mapPort,
     };
   }
 
@@ -115,7 +119,16 @@ export class DownloadService {
       throw new HttpError(409, "EXTERNAL_DOWNLOAD_CLIENT", "Another download client is in use; set its folder in that client.");
     }
     await this.saveBuiltin(
-      { type: "builtin", savePath: path, downloadLimitKib: config?.downloadLimitKib ?? null, uploadLimitKib: config?.uploadLimitKib ?? null } as ClientInput,
+      {
+        type: "builtin",
+        savePath: path,
+        downloadLimitKib: config?.downloadLimitKib ?? null,
+        uploadLimitKib: config?.uploadLimitKib ?? null,
+        seedRatio: config?.seedRatio ?? undefined,
+        seedHours: config?.seedHours ?? undefined,
+        maxActive: config?.maxActive ?? undefined,
+        mapPort: config?.mapPort ?? false,
+      } as ClientInput,
       config,
     );
   }
@@ -140,6 +153,10 @@ export class DownloadService {
       localPath: input.remotePath && input.localPath ? input.localPath : null,
       downloadLimitKib: null,
       uploadLimitKib: null,
+      seedRatio: null,
+      seedHours: null,
+      maxActive: null,
+      mapPort: false,
       isDefault: true,
     };
     const saved = existing
@@ -160,6 +177,10 @@ export class DownloadService {
       localPath: null,
       downloadLimitKib: input.downloadLimitKib || null,
       uploadLimitKib: input.uploadLimitKib || null,
+      seedRatio: input.seedRatio || null,
+      seedHours: input.seedHours || null,
+      maxActive: input.maxActive || null,
+      mapPort: input.mapPort === true,
       isDefault: true,
     };
     const saved = existing
@@ -167,6 +188,7 @@ export class DownloadService {
       : await this.deps.prisma.downloadClientConfig.create({ data });
     this.cachedClient = null;
     this.deps.builtin?.configure({ downloadLimitKib: saved.downloadLimitKib, uploadLimitKib: saved.uploadLimitKib });
+    void this.deps.builtin?.engine.setMapPort(saved.mapPort).catch(() => {});
     return this.toClientView(saved);
   }
 

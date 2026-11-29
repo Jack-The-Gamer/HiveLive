@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createPrismaClient, saveP2pSettings } from "@hivelive/db";
 import { createTestRuntime, testDatabaseUrl } from "@hivelive/runtime/testing";
 import { buildP2pEntries } from "@hivelive/shared";
-import { loadWorkspaceEnv, sealP2pEntry, SecretBox } from "@hivelive/shared/node";
+import { announceFromPeer, createIndexIdentity, IndexChannel, loadWorkspaceEnv, sealP2pEntry, SecretBox } from "@hivelive/shared/node";
 import type { TorrentClient, TorrentInfo } from "@hivelive/torrent-clients";
 import { P2pMesh } from "../src/p2p-mesh.js";
 import { syncP2pIndex } from "../src/p2p-sync.js";
@@ -39,12 +39,14 @@ describe("P2P index sync", () => {
         progress: 1,
       },
     });
+    const identity = createIndexIdentity();
     await saveP2pSettings(prisma, {
       contribute: true,
       paused: false,
       scope: "all",
       libraryItemIds: [],
-      peerId: "a".repeat(32),
+      peerId: identity.peerId,
+      indexKey: identity.pkcs8,
     });
 
     const client = fakeClient({ hash: infoHash, status: "PAUSED" });
@@ -53,7 +55,7 @@ describe("P2P index sync", () => {
     const entry = await prisma.p2pEntry.findUniqueOrThrow({ where: { infoHash }, include: { announcements: true } });
     expect(entry.title).toBe("Sintel (2010)");
     expect(entry.quality).toBe("1080p");
-    expect(entry.announcements).toMatchObject([{ peerId: "a".repeat(32), seeding: true }]);
+    expect(entry.announcements).toMatchObject([{ peerId: identity.peerId, seeding: true }]);
     expect(client.resumed).toEqual([infoHash]);
 
     await saveP2pSettings(prisma, {
@@ -61,7 +63,8 @@ describe("P2P index sync", () => {
       paused: false,
       scope: "all",
       libraryItemIds: [],
-      peerId: "a".repeat(32),
+      peerId: identity.peerId,
+      indexKey: identity.pkcs8,
     });
     await syncP2pIndex({ prisma, secrets, kv, log: silent, clientFor: async () => client });
     expect(await prisma.p2pEntry.count()).toBe(0);
@@ -70,22 +73,39 @@ describe("P2P index sync", () => {
 
   it("exchanges listings with another HiveLive and does not keep that peer's address", async () => {
     const theirs = "b".repeat(40);
-    const theirPeer = "c".repeat(32);
+    const theirIdentity = createIndexIdentity();
+    const ourIdentity = createIndexIdentity();
     let seenPeer = "";
+    let listingWasPlaintext = false;
     const peer = createServer((socket) => {
+      const listener = IndexChannel.listener(theirIdentity);
       const chunks: Buffer[] = [];
+      let stage: "hello" | "listing" = "hello";
       socket.on("data", (chunk) => {
         chunks.push(chunk);
-        const buf = Buffer.concat(chunks);
-        if (buf.length < 4) return;
-        const length = buf.readUInt32BE(0);
-        if (buf.length < 4 + length) return;
-        seenPeer = (JSON.parse(buf.subarray(4, 4 + length).toString()) as { peerId: string }).peerId;
-        const body = Buffer.from(JSON.stringify({ peerId: theirPeer, entries: [{ ...listing(theirs), seeding: true }] }));
-        const frame = Buffer.alloc(4 + body.length);
-        frame.writeUInt32BE(body.length, 0);
-        body.copy(frame, 4);
-        socket.end(frame);
+        let buf = Buffer.concat(chunks);
+        chunks.length = 0;
+        while (buf.length >= 4) {
+          const length = buf.readUInt32BE(0);
+          if (buf.length < 4 + length) {
+            chunks.push(buf);
+            return;
+          }
+          const body = buf.subarray(4, 4 + length);
+          buf = buf.subarray(4 + length);
+          if (stage === "hello") {
+            listener.takeHello(body);
+            stage = "listing";
+            socket.write(framed(listener.hello()));
+            continue;
+          }
+          if (body.toString("utf8").includes("Sintel")) listingWasPlaintext = true;
+          const remote = announceFromPeer(listener.open(body), listener.remotePeerId());
+          seenPeer = remote.peerId;
+          const reply = Buffer.from(JSON.stringify({ peerId: theirIdentity.peerId, entries: [{ ...listing(theirs), seeding: true }] }));
+          socket.end(framed(listener.seal(reply)));
+        }
+        if (buf.length) chunks.push(buf);
       });
     });
     await new Promise<void>((resolve) => peer.listen(0, "127.0.0.1", resolve));
@@ -96,15 +116,19 @@ describe("P2P index sync", () => {
       discover: async () => [{ host: "127.0.0.1", port }],
     });
     try {
-      const result = await mesh.publish({
-        peerId: "a".repeat(32),
-        entries: [{ ...listing(infoHash), seeding: true }],
-      });
+      const result = await mesh.publish(
+        {
+          peerId: ourIdentity.peerId,
+          entries: [{ ...listing(infoHash), seeding: true }],
+        },
+        { identity: ourIdentity },
+      );
       expect(result.reached).toBe(1);
       expect(result.error).toBeNull();
-      expect(seenPeer).toBe("a".repeat(32));
+      expect(seenPeer).toBe(ourIdentity.peerId);
+      expect(listingWasPlaintext).toBe(false);
       const stored = await prisma.p2pEntry.findUniqueOrThrow({ where: { infoHash: theirs }, include: { announcements: true } });
-      expect(stored.announcements.map((row) => row.peerId)).toEqual([theirPeer]);
+      expect(stored.announcements.map((row) => row.peerId)).toEqual([theirIdentity.peerId]);
       const recorded = JSON.stringify(stored, (_key, value) => (typeof value === "bigint" ? value.toString() : value));
       expect(recorded).not.toContain("127.0.0.1");
     } finally {
@@ -113,6 +137,13 @@ describe("P2P index sync", () => {
     }
   });
 });
+
+function framed(body: Buffer): Buffer {
+  const out = Buffer.alloc(4 + body.length);
+  out.writeUInt32BE(body.length, 0);
+  body.copy(out, 4);
+  return out;
+}
 
 function listing(hash: string) {
   const [draft] = buildP2pEntries([

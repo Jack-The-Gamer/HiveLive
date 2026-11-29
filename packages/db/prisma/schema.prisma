@@ -93,6 +93,14 @@ model DownloadClientConfig {
   /// Built-in client only: speed limits in KiB/s; null = unlimited.
   downloadLimitKib Int?
   uploadLimitKib   Int?
+  /// Built-in client only. Stop seeding once this much has been uploaded, as a multiple of the torrent's size.
+  seedRatio   Float?
+  /// Built-in client only. Stop seeding this many hours after the download finishes.
+  seedHours   Int?
+  /// Built-in client only. How many torrents may download at once; null = no cap.
+  maxActive   Int?
+  /// Built-in client only. Ask the router to forward the incoming peer port (UPnP or NAT-PMP).
+  mapPort     Boolean  @default(false)
   isDefault   Boolean  @default(true)
   updatedAt   DateTime @default(now()) @updatedAt
 }
@@ -262,6 +270,10 @@ model DownloadJob {
   /// File or folder the client downloaded to, once known.
   downloadedPath String?
   errorMessage  String?
+  /// When this torrent finished and seeding began.
+  seedingSince  DateTime?
+  /// Why the built-in client paused it: "slot" (waiting for a download slot) or "seed" (a seeding limit).
+  downloadHold  String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 

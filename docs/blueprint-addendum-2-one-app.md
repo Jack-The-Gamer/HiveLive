@@ -98,9 +98,12 @@ As built:
   streaming cache folder (`CACHE_ROOT/preview/<hash>`) rather than moving.
 - **Pause** stops the torrent in WebTorrent (its own pause only stops new connections) and re-adds it on resume.
 - **Settings built:** save folder, download and upload limits. `TORRENT_PORT` (was `PREVIEW_TORRENT_PORT`).
-- **Not built yet:** seeding limits (ratio/time; they need a rule for torrents the P2P index wants seeded), a cap on
-  active downloads, UPnP/NAT-PMP, and events instead of the 2-second sync poll (polling the in-process engine is
-  cheap).
+- **Seeding and slots:** a ratio, a number of hours, or both. Either one pauses seeding. A torrent the people's
+  library is sharing keeps seeding. `maxActive` holds further downloads until one finishes. Someone's own pause is
+  left alone.
+- **Port mapping:** off until Settings asks the router, with UPnP or NAT-PMP. Turning it on restarts the torrent engine.
+- **Progress:** the built-in client reports a change about once a second. qBittorrent and Transmission are still polled
+  every 2 seconds. The built-in client is checked again every 30 seconds in case a report was missed.
 
 ### Phase C — Indexers in the app — done
 

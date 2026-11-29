@@ -12,7 +12,7 @@ import {
   type P2pMediaType,
   type P2pStoredStatus,
 } from "@hivelive/shared";
-import { sealP2pEntry, type SecretBox } from "@hivelive/shared/node";
+import { identityFromPkcs8, sealP2pEntry, type IndexIdentity, type SecretBox } from "@hivelive/shared/node";
 import { resolveClient, TorrentClientError, type BuiltinClient, type TorrentClient, type TorrentInfo } from "@hivelive/torrent-clients";
 
 export interface P2pSyncDeps {
@@ -25,7 +25,7 @@ export interface P2pSyncDeps {
   /** This process's built-in download client, if it has one. */
   builtin?: BuiltinClient | null;
   /** Exchanges this library with other HiveLives. Tests omit it and only update the local copy. */
-  mesh?: { publish(body: P2pAnnounce): Promise<{ reached: number; error: string | null }> };
+  mesh?: { publish(body: P2pAnnounce, opts?: { stay?: boolean; identity?: IndexIdentity }): Promise<{ reached: number; error: string | null }> };
 }
 
 const MEDIA: Record<string, P2pMediaType> = { MOVIE: "movie", TV: "tv", ANIME: "anime" };
@@ -84,7 +84,7 @@ export async function syncP2pIndex(deps: P2pSyncDeps): Promise<void> {
   if (deps.mesh && (sharing || status.publishedCount > 0)) {
     const exchanged = await deps.mesh.publish(
       { peerId: settings.peerId, entries: sharing ? entries : [] },
-      { stay: sharing },
+      { stay: sharing, identity: settings.indexKey ? identityFromPkcs8(settings.indexKey) : undefined },
     );
     if (exchanged.error) errors.push(exchanged.error);
   }

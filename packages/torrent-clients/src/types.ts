@@ -23,6 +23,8 @@ export interface TorrentInfo {
   /** Absolute path of the downloaded file or folder, as the client sees it. */
   contentPath: string | null;
   tags: string[];
+  /** Bytes uploaded, when the client reports it. */
+  uploadedBytes?: number;
 }
 
 export interface AddTorrentOptions {

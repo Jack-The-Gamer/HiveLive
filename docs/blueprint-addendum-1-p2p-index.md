@@ -50,7 +50,7 @@ This creates a distributed, organized alternative to public trackers — priorit
 ## Phase Implementation
 **Phase 1 (MVP)**: Core single-user features (search, stream, library).
 **Phase 2**: Basic P2P index with coordination.
-**Phase 3**: Advanced features (ranking, verification, incentives).
+**Phase 3**: Ranking and verification. No incentives: nothing is paid out or taken away for sharing.
 
 ## Open Questions / Future Work
 - Best P2P protocol choice (performance vs ease of implementation).
@@ -63,7 +63,9 @@ The index is off until an admin opts in. Opting in shares the whole library, or 
 
 Search shows one entry per film. A show is one entry too: seasons under the name, episodes under the season, and the releases of that episode under those. Releases are ordered by how many people are seeding and listing each one, with resolution only breaking a tie. A low score leaves the release where it is. When an episode ends and the next one plays on its own, that same order picks the release that starts: a file already in the library, or a listing others are seeding, when streaming is on.
 
-Peers find each other on the public BitTorrent DHT and exchange titles and infohashes directly. Each HiveLive keeps the listings it has heard, and drops a peer's listings a couple of days after that peer stops repeating them. Nothing is stored about a peer except that random id and the titles. Seeding stays in the download client you already use. End-to-end encryption beyond that client's protocol encryption, and phase 3 (ranking, verification, incentives), are not part of this version.
+Peers find each other on the public BitTorrent DHT and exchange titles and infohashes directly. The exchange is signed with this install's key and encrypted, so someone on the path sees the keys and not the titles. A listing is kept only when the signature matches the peer id and the metadata hash matches the fields. Each HiveLive keeps the listings it has heard, and drops a peer's listings a couple of days after that peer stops repeating them. Nothing is stored about a peer except that key's fingerprint and the titles.
+
+A count of seeders is still that install's own claim. Checking it against the torrent's swarm would mean more lookups on the public DHT, and that is not done. A low score never removes a listing. There is no reward for sharing. Seeding the files stays in the download client you already use; that client's protocol encryption is a separate setting.
 
 ---
 

@@ -471,7 +471,8 @@ HiveLive downloads and seeds torrents itself, with the same engine that streams 
 - **Where files go:** `downloads/` in the data folder (`DOWNLOADS_ROOT`; `/data/downloads` in Docker), one folder per torrent named by its hash. **Settings → Download client** can pick another folder; keep it on the same drive as the library so finished files are hardlinked rather than copied. No path mapping is ever needed.
 - **Speed limits:** download and upload limits in the same place. They cover streaming too.
 - **Restarts:** downloads and seeding carry on after a restart, without downloading or checking files again (each torrent's progress is saved in the database).
-- **Incoming peers:** outgoing connections only, unless you set `TORRENT_PORT` and forward that port. Seeding works better with it.
+- **Incoming peers:** outgoing connections only, unless you set `TORRENT_PORT` and forward that port, or turn on **Open a port on the router** (UPnP or NAT-PMP). Seeding works better with an open port.
+- **Seeding:** Settings can pause a finished torrent after an upload ratio or a number of hours. A title you share to the people's library keeps seeding. **Downloads at once** holds further downloads until one finishes.
 - **VPNs:** choose the VPN's connection in Settings, with a kill switch. See [VPNs](#vpns).
 - **When to use qBittorrent or Transmission instead:** hundreds of torrents, very fast connections, finer seeding rules, or when the API and worker run as separate processes (`--role`), where the built-in client isn't available.
 - **Not yet:** a limit on how much to seed (ratio or time), and a cap on downloads running at once. Everything added downloads at the same time.
@@ -536,7 +537,7 @@ For example, a desktop with an NVIDIA GPU kept 4 conversions of the test video a
 
 ## P2P index
 
-HiveLive can search a library built from what people choose to share, alongside Jackett, Prowlarr or Torznab. It is off until an admin turns it on under **Settings → P2P index**. There is no account and no central server. Opted-in HiveLives find each other on the public BitTorrent DHT and exchange titles and torrent ids directly. HiveLive stores those listings locally, under a random id, and not video files, file paths, account names or peer addresses.
+HiveLive can search a library built from what people choose to share, alongside Jackett, Prowlarr or Torznab. It is off until an admin turns it on under **Settings → P2P index**. There is no account and no central server. Opted-in HiveLives find each other on the public BitTorrent DHT and exchange titles and torrent ids directly. HiveLive stores those listings locally, under a key fingerprint, and not video files, file paths, account names or peer addresses. The exchange is signed and encrypted. A seeder count is still the other install's own claim.
 
 - **Share your library** publishes the whole library, or only the titles you tick, and asks your download client to keep seeding those torrents. Only finished downloads that still have a torrent id can be listed. Search then includes what other opted-in HiveLives have exchanged with this one. Pause seeding stops the upload and stops advertising you as a seeder; the titles stay listed. Turning sharing off removes your listings.
 - A peer can see this machine's network address, as with any swarm, and not who you are. `P2P_INDEX_PORT` (default: a free port) is the port other HiveLives connect to. Forwarding it helps people behind the same kind of router reach you. Dialing out still shares with peers you can reach.
@@ -589,7 +590,7 @@ examples/plugins/  Example plugins and how to write one
 - Hardware acceleration is detected by test encodes (not by probing devices), and decoding falls back to the CPU per file when the GPU can't decode a codec. The image includes Intel's VA-API driver, so in Docker Intel GPUs are best used through VA-API; QSV is only tried if VA-API isn't available.
 - Conversion uses fMP4 HLS (not MPEG-TS) and one FFmpeg process per viewer, started at the seek position. Playlists aren't pre-generated for the whole file.
 - Using React 19 (the blueprint says 18) and Tailwind v4. shadcn/ui isn't added yet; there are a few small hand-written components in `apps/web/src/components/ui.tsx`.
-- The P2P index (addendum 1) is an opt-in people's library. Peers find each other on the public DHT and exchange titles and infohashes. There is no account and no central index. Phase 2 lists titles and infohashes and seeds through the download client you already configured. Ranking, verification and incentives (the addendum's phase 3) are not built. Protocol encryption of the transfer is the download client's setting.
+- The P2P index (addendum 1) is an opt-in people's library. Peers find each other on the public DHT and exchange titles and infohashes. There is no account and no central index. Releases are ordered by who is seeding and listing them, and that order never hides a release. Each install signs its listings and the exchange is encrypted. A seeder count is still the other install's own claim; it is not checked against the torrent swarm. There is no reward for sharing. Protocol encryption of the file transfer is the download client's setting.
 
 ## Legal use
 

@@ -42,7 +42,11 @@ export class EngineProcess implements EngineApi {
   private nextId = 1;
   private calls = new Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void }>();
   private network: string | null;
+  private mapPort: boolean;
   private limits: Limits | null = null;
+  private readonly downloadListeners = new Set<(info: DownloadInfo) => void>();
+  /** True while this process is restarting the engine on purpose, so that isn't counted as a crash. */
+  private replacing = false;
   /** restore() was called: a restarted engine brings the downloads back too. */
   private restored = false;
   private closed = false;
@@ -51,6 +55,7 @@ export class EngineProcess implements EngineApi {
 
   constructor(private readonly opts: EngineProcessOptions) {
     this.network = opts.network ?? null;
+    this.mapPort = opts.mapPort === true;
   }
 
   private log(message: string) {
@@ -68,6 +73,7 @@ export class EngineProcess implements EngineApi {
       saveEveryMs: this.opts.saveEveryMs,
       store: Boolean(this.opts.store),
       network: this.network,
+      mapPort: this.mapPort,
       checkEveryMs: this.opts.checkEveryMs,
     };
     const execArgv = extname(HOST) === ".ts" ? ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href] : [];
@@ -99,6 +105,7 @@ export class EngineProcess implements EngineApi {
         const err = new Error("The torrent engine stopped unexpectedly. Try again in a moment.");
         for (const call of this.calls.values()) call.reject(err);
         this.calls.clear();
+        if (this.replacing) return;
         if (!ready) return reject(new Error(`The torrent engine didn't start (exit ${signal ?? code}).`));
         if (this.closed || child.exitCode === 0) return;
         // Crashed: downloads come back on their own, slower each time it keeps happening.
@@ -117,6 +124,10 @@ export class EngineProcess implements EngineApi {
 
   private onMessage(child: ChildProcess, message: HostMessage) {
     if (message.t === "log") return this.log(message.message);
+    if (message.t === "download") {
+      for (const listener of this.downloadListeners) listener(message.info as DownloadInfo);
+      return;
+    }
     if (message.t === "ok" || message.t === "err") {
       const call = this.calls.get(message.id);
       this.calls.delete(message.id);
@@ -288,6 +299,25 @@ export class EngineProcess implements EngineApi {
 
   remove(infoHash: string, deleteFiles: boolean): Promise<void> {
     return this.call("remove", infoHash, deleteFiles);
+  }
+
+  async setMapPort(on: boolean): Promise<void> {
+    if (this.mapPort === on) return;
+    this.mapPort = on;
+    const child = this.child;
+    if (!child) return;
+    this.replacing = true;
+    child.kill();
+    await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    this.replacing = false;
+    if (!this.closed && this.restored) await this.ensure();
+  }
+
+  onDownload(listener: (info: DownloadInfo) => void): () => void {
+    this.downloadListeners.add(listener);
+    return () => {
+      this.downloadListeners.delete(listener);
+    };
   }
 
   async setLimits(limits: Limits): Promise<void> {

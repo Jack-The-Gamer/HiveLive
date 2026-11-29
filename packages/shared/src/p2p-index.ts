@@ -17,8 +17,11 @@ export const SEARCH_CACHE_GENERATION_KEY = "hl:search:gen";
 export const P2P_SETTINGS_KEY = "p2p-index";
 export const P2P_STATUS_KEY = "p2p-index-status";
 
-/** Hashed into the DHT infohash opted-in HiveLives use to find each other. Not a server address. */
-export const P2P_INDEX_SWARM = "hivelive-people-library-v1";
+/**
+ * Hashed into the DHT infohash opted-in HiveLives use to find each other. Not a server address.
+ * v2 exchanges are signed and encrypted; a v1 peer cannot read them, and is not in this swarm.
+ */
+export const P2P_INDEX_SWARM = "hivelive-people-library-v2";
 
 export const p2pStoredSettingsSchema = z.object({
   contribute: z.boolean(),
@@ -26,6 +29,8 @@ export const p2pStoredSettingsSchema = z.object({
   scope: z.enum(["all", "selected"]),
   libraryItemIds: z.array(z.string()),
   peerId: z.string().regex(/^[a-f0-9]{32}$/),
+  /** This install's signing key (PKCS8, base64). The peer id is the fingerprint of its public key. */
+  indexKey: z.string().min(40).optional(),
 });
 export type P2pStoredSettings = z.infer<typeof p2pStoredSettingsSchema>;
 

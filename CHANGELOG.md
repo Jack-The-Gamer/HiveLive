@@ -8,6 +8,12 @@
 ### Playback
 - When an episode ends and the next one starts on its own, HiveLive plays the release of that episode that ranks highest: the file you already have, or a listing other people are seeding, when streaming is turned on. A thin swarm does not replace a copy in the library.
 
+### Download client
+- The built-in client can stop seeding after a ratio or a number of hours, cap how many torrents download at once, and ask the router to forward its port. A title shared to the people's library keeps seeding. Progress comes from the client as it happens.
+
+### P2P index
+- Listings are signed with this install's key and the exchange is encrypted. A listing whose signature or metadata hash doesn't match is dropped. A seeder count is still the other install's own claim. There is no reward for sharing. Installs from 0.2.2 find each other on a different swarm and won't see these listings until they update.
+
 ## 0.2.2 (2026-11-29)
 
 ### P2P index

@@ -1,10 +1,11 @@
+/// <reference path="./bittorrent-dht.d.ts" />
 import { createHash } from "node:crypto";
 import { createServer, connect, type Server, type Socket } from "node:net";
 import type DHT from "bittorrent-dht";
 import type { PrismaClient } from "@hivelive/db";
 import { replacePeerEntries } from "@hivelive/db";
-import { P2P_INDEX_SWARM, p2pAnnounceSchema, type P2pAnnounce, type P2pEntryDraft } from "@hivelive/shared";
-import { sealP2pEntry } from "@hivelive/shared/node";
+import { P2P_INDEX_SWARM, type P2pAnnounce, type P2pEntryDraft } from "@hivelive/shared";
+import { announceFromPeer, IndexChannel, sealP2pEntry, type IndexIdentity } from "@hivelive/shared/node";
 
 const MAX_BYTES = 2_000_000;
 const MAX_PEERS = 16;
@@ -33,6 +34,7 @@ export class P2pMesh {
   private server: Server | null = null;
   private listenPort = 0;
   private current: P2pAnnounce | null = null;
+  private identity: IndexIdentity | null = null;
   private connections = 0;
   private dht: DHT | null = null;
   private readonly log: Pick<Console, "info" | "warn" | "error">;
@@ -46,7 +48,10 @@ export class P2pMesh {
    * `stay` keeps the port open. Sharing stays up even when this library is empty, so we can still receive.
    * Turning sharing off passes `stay: false`: we send an empty list, then stop listening.
    */
-  async publish(body: P2pAnnounce, opts?: { stay?: boolean }): Promise<{ reached: number; error: string | null }> {
+  async publish(body: P2pAnnounce, opts?: { stay?: boolean; identity?: IndexIdentity }): Promise<{ reached: number; error: string | null }> {
+    const identity = opts?.identity;
+    if (!identity) return { reached: 0, error: "This install has no index key." };
+    this.identity = identity;
     this.current = body;
     const stay = opts?.stay ?? body.entries.length > 0;
     try {
@@ -67,7 +72,7 @@ export class P2pMesh {
     let error: string | null = null;
     await mapPool(peers, DIAL_AT_ONCE, async (peer) => {
       try {
-        const remote = await dial(peer, body);
+        const remote = await dial(peer, body, identity);
         await this.keep(remote);
         reached += 1;
       } catch (err) {
@@ -118,7 +123,9 @@ export class P2pMesh {
   private async answer(socket: Socket): Promise<void> {
     socket.on("error", () => socket.destroy());
     try {
-      const remote = await speak(socket, this.current ?? { peerId: "0".repeat(32), entries: [] }, "listener");
+      const identity = this.identity;
+      if (!identity) return;
+      const remote = await speak(socket, this.current ?? { peerId: identity.peerId, entries: [] }, "listener", identity);
       await this.keep(remote);
     } catch (err) {
       this.log.warn(`P2P index: ${err instanceof Error ? err.message : "A peer sent something we couldn't use."}`);
@@ -130,9 +137,12 @@ export class P2pMesh {
   /** Stores a peer's listings under their random id. A listing of ours is ignored, and so is a bad one. */
   private async keep(remote: P2pAnnounce): Promise<void> {
     if (remote.peerId === this.current?.peerId) return;
-    const entries = remote.entries.map((entry) => {
-      const { seeding, metadataHash: _ignored, ...draft } = entry;
-      return { ...sealP2pEntry(draft as P2pEntryDraft), seeding };
+    const entries = remote.entries.flatMap((entry) => {
+      const { seeding, metadataHash: claimed, ...draft } = entry;
+      const sealed = sealP2pEntry(draft as P2pEntryDraft);
+      // A hash that doesn't match the fields is a damaged record, not a listing we rewrite.
+      if (sealed.metadataHash !== claimed) return [];
+      return [{ ...sealed, seeding }];
     });
     await replacePeerEntries(this.opts.prisma, remote.peerId, entries);
   }
@@ -206,7 +216,7 @@ export function lookupPeers(dht: DHT, infoHash: Buffer, port: number): Promise<I
   });
 }
 
-async function dial(peer: IndexPeer, ours: P2pAnnounce): Promise<P2pAnnounce> {
+async function dial(peer: IndexPeer, ours: P2pAnnounce, identity: IndexIdentity): Promise<P2pAnnounce> {
   const socket = connect({ host: peer.host, port: peer.port });
   socket.on("error", () => socket.destroy());
   try {
@@ -221,43 +231,39 @@ async function dial(peer: IndexPeer, ours: P2pAnnounce): Promise<P2pAnnounce> {
         reject(err);
       });
     });
-    return await speak(socket, ours, "dialer");
+    return await speak(socket, ours, "dialer", identity);
   } finally {
     socket.end();
   }
 }
 
-/** The side that opened the connection writes first. The listener reads first, so neither waits on the other. */
-async function speak(socket: Socket, ours: P2pAnnounce, role: "dialer" | "listener"): Promise<P2pAnnounce> {
-  const frame = encode(ours);
+/**
+ * Greetings first, then the listings. The side that opened the connection writes first.
+ * The listing itself is encrypted; the greeting only carries the keys.
+ */
+async function speak(socket: Socket, ours: P2pAnnounce, role: "dialer" | "listener", identity: IndexIdentity): Promise<P2pAnnounce> {
+  const channel = role === "dialer" ? IndexChannel.dialer(identity) : IndexChannel.listener(identity);
+  const json = Buffer.from(JSON.stringify(ours));
+  if (json.length > MAX_BYTES - 64) throw new Error("This library is too large to share.");
   if (role === "dialer") {
-    await write(socket, frame);
-    return decode(await readFrame(socket));
+    await write(socket, frame(channel.hello()));
+    channel.takeHello(await readFrame(socket));
+    await write(socket, frame(channel.seal(json)));
+    return announceFromPeer(channel.open(await readFrame(socket)), channel.remotePeerId());
   }
-  const remote = decode(await readFrame(socket));
-  await write(socket, frame);
+  channel.takeHello(await readFrame(socket));
+  await write(socket, frame(channel.hello()));
+  const remote = announceFromPeer(channel.open(await readFrame(socket)), channel.remotePeerId());
+  await write(socket, frame(channel.seal(json)));
   return remote;
 }
 
-function encode(body: P2pAnnounce): Buffer {
-  const json = Buffer.from(JSON.stringify(body));
-  if (json.length > MAX_BYTES) throw new Error("This library is too large to share.");
-  const out = Buffer.alloc(4 + json.length);
-  out.writeUInt32BE(json.length, 0);
-  json.copy(out, 4);
+function frame(body: Buffer): Buffer {
+  if (body.length > MAX_BYTES) throw new Error("This library is too large to share.");
+  const out = Buffer.alloc(4 + body.length);
+  out.writeUInt32BE(body.length, 0);
+  body.copy(out, 4);
   return out;
-}
-
-function decode(json: Buffer): P2pAnnounce {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json.toString("utf8"));
-  } catch {
-    throw new Error("A peer sent something that wasn't the library index.");
-  }
-  const result = p2pAnnounceSchema.safeParse(parsed);
-  if (!result.success) throw new Error("A peer sent a library listing HiveLive couldn't use.");
-  return result.data;
 }
 
 function readFrame(socket: Socket): Promise<Buffer> {

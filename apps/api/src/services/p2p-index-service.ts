@@ -55,6 +55,7 @@ export class P2pIndexService {
       scope: input.scope ?? settings.scope,
       libraryItemIds,
       peerId: settings.peerId,
+      indexKey: settings.indexKey,
     };
 
     await saveP2pSettings(this.deps.prisma, next);

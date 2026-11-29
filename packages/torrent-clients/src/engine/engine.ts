@@ -58,6 +58,10 @@ export interface TorrentEngineOptions {
    * from JavaScript (native uTP, WebRTC peers, LAN multicast discovery).
    */
   bound?: boolean;
+  /** Ask the router to forward the incoming peer port. Off unless someone turns it on. */
+  mapPort?: boolean;
+  /** A download's progress changed (throttled). */
+  onDownload?: (info: DownloadInfo) => void;
   log?: (message: string) => void;
 }
 
@@ -92,6 +96,10 @@ export interface EngineApi {
   resume(infoHash: string): Promise<void>;
   remove(infoHash: string, deleteFiles: boolean): Promise<void>;
   setLimits(limits: { downloadBytesPerSec: number | null; uploadBytesPerSec: number | null }): Promise<void>;
+  /** Turn router port mapping on or off. A running engine applies it by starting again. */
+  setMapPort(on: boolean): Promise<void>;
+  /** Fires when a download's progress changes, at most about once a second. */
+  onDownload(listener: (info: DownloadInfo) => void): () => void;
   status(): Promise<EngineStatus>;
   close(): Promise<void>;
 }
@@ -178,12 +186,16 @@ export class TorrentEngine implements EngineApi {
   private serverUrl: Promise<string> | null = null;
   private readonly token = randomBytes(18).toString("base64url");
   private limits = { downloadBytesPerSec: -1, uploadBytesPerSec: -1 };
+  private mapPort: boolean;
+  private readonly downloadListeners = new Set<(info: DownloadInfo) => void>();
   private saver: NodeJS.Timeout | null = null;
   private closed = false;
   private suspendedFor: string | null = null;
   private suspendedAt: string | null = null;
 
-  constructor(private readonly opts: TorrentEngineOptions) {}
+  constructor(private readonly opts: TorrentEngineOptions) {
+    this.mapPort = opts.mapPort === true;
+  }
 
   private log(message: string) {
     this.opts.log?.(message);
@@ -209,8 +221,9 @@ export class TorrentEngine implements EngineApi {
         // Local-only mode talks to known peers over TCP: WebTorrent tries uTP first and is slow to give up on it.
         // uTP is a native module the binding can't reach.
         utp: open && !bound,
-        natUpnp: false, // don't open router ports behind the user's back
-        natPmp: false,
+        // Off unless Settings asks: mapping a port opens it on the router.
+        natUpnp: this.mapPort,
+        natPmp: this.mapPort,
         downloadLimit: this.limits.downloadBytesPerSec,
         uploadLimit: this.limits.uploadBytesPerSec,
       });
@@ -265,7 +278,25 @@ export class TorrentEngine implements EngineApi {
     torrent.once("done", () => {
       if (entry.download) void this.save(entry);
     });
+    this.watch(entry, torrent);
     return torrent;
+  }
+
+  /** Tells listeners a download moved, at most once a second, and immediately when it finishes. */
+  private watch(entry: Entry, torrent: Torrent): void {
+    let last = 0;
+    const emit = (force = false) => {
+      if (!entry.download || entry.torrent !== torrent) return;
+      const now = Date.now();
+      if (!force && now - last < 1000) return;
+      last = now;
+      const info = this.info(entry, entry.download);
+      this.opts.onDownload?.(info);
+      for (const listener of this.downloadListeners) listener(info);
+    };
+    torrent.on("download", () => emit());
+    torrent.on("upload", () => emit());
+    torrent.once("done", () => emit(true));
   }
 
   /** Stops WebTorrent on an entry's torrent, keeping (or deleting) its files. */
@@ -693,6 +724,19 @@ export class TorrentEngine implements EngineApi {
       port: this.client && !this.client.destroyed ? this.client.torrentPort || null : null,
       downloads: entries.filter((e) => e.download).length,
       streams: entries.filter((e) => e.refs > 0).length,
+    };
+  }
+
+  async setMapPort(on: boolean): Promise<void> {
+    if (this.mapPort === on) return;
+    this.mapPort = on;
+    if (this.client) this.log("Router port mapping applies the next time the torrent engine starts.");
+  }
+
+  onDownload(listener: (info: DownloadInfo) => void): () => void {
+    this.downloadListeners.add(listener);
+    return () => {
+      this.downloadListeners.delete(listener);
     };
   }
 

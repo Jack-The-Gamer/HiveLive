@@ -11,6 +11,8 @@ export interface EngineHostOptions {
   store: boolean;
   /** The connection to bind to (its OS name), or null for any. */
   network: string | null;
+  /** Ask the router to forward the incoming peer port. */
+  mapPort?: boolean;
   /** How often the kill switch looks at the connection. */
   checkEveryMs?: number;
 }
@@ -25,4 +27,6 @@ export type HostMessage =
   | { t: "log"; message: string }
   | { t: "ok"; id: number; value: unknown }
   | { t: "err"; id: number; message: string; code?: TorrentEngineError["code"] }
-  | { t: "store"; id: number; op: "all" | "save" | "remove"; arg?: unknown };
+  | { t: "store"; id: number; op: "all" | "save" | "remove"; arg?: unknown }
+  /** A download's progress. Typed as DownloadInfo where it's handled; kept loose here so this file doesn't load the engine. */
+  | { t: "download"; info: object };

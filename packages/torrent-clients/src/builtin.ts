@@ -91,6 +91,7 @@ export class BuiltinClient implements TorrentClient {
         sizeBytes: d.sizeBytes,
         contentPath: d.contentPath,
         tags: d.tags,
+        uploadedBytes: d.uploadedBytes,
       }));
   }
 

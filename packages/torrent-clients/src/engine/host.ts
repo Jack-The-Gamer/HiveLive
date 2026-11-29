@@ -48,6 +48,8 @@ const engine = new TorrentEngine({
   metadataTimeoutMs: options.metadataTimeoutMs,
   saveEveryMs: options.saveEveryMs,
   bound: Boolean(network),
+  mapPort: options.mapPort === true,
+  onDownload: (info) => send({ t: "download", info }),
   log,
   store: options.store
     ? {

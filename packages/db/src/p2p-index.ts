@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import { createIndexIdentity, identityFromPkcs8 } from "@hivelive/shared/node";
 import {
   EMPTY_P2P_STATUS,
   normalizeIndexTitle,
@@ -92,7 +92,8 @@ export async function loadP2pConfig(prisma: PrismaClient): Promise<P2pConfig> {
   ]);
   let settings = p2pStoredSettingsSchema.safeParse(settingsRow?.value).data;
   if (!settings) {
-    settings = DEFAULT_SETTINGS(randomBytes(16).toString("hex"));
+    const created = createIndexIdentity();
+    settings = { ...DEFAULT_SETTINGS(created.peerId), indexKey: created.pkcs8 };
     await prisma.appSetting.upsert({
       where: { key: P2P_SETTINGS_KEY },
       create: { key: P2P_SETTINGS_KEY, value: settings, valueEnc: null },
@@ -104,7 +105,19 @@ export async function loadP2pConfig(prisma: PrismaClient): Promise<P2pConfig> {
     ).data;
     if (won) settings = won;
   }
+  settings = await withIndexKey(prisma, settings);
   return { settings, status: p2pStoredStatusSchema.safeParse(statusRow?.value).data ?? EMPTY_P2P_STATUS };
+}
+
+/** Gives an older install a signing key. The peer id becomes that key's fingerprint. */
+async function withIndexKey(prisma: PrismaClient, settings: P2pStoredSettings): Promise<P2pStoredSettings> {
+  const identity = settings.indexKey ? identityFromPkcs8(settings.indexKey) : createIndexIdentity();
+  if (settings.indexKey && settings.peerId === identity.peerId) return settings;
+  const previous = settings.peerId;
+  const next = { ...settings, indexKey: identity.pkcs8, peerId: identity.peerId };
+  await saveP2pSettings(prisma, next);
+  if (previous !== identity.peerId) await prisma.p2pAnnouncement.deleteMany({ where: { peerId: previous } });
+  return next;
 }
 
 export async function saveP2pSettings(prisma: PrismaClient, settings: P2pStoredSettings): Promise<void> {

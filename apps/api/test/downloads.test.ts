@@ -78,6 +78,10 @@ describe("download client settings", () => {
       localPath: null,
       downloadLimitKib: null,
       uploadLimitKib: null,
+      seedRatio: null,
+      seedHours: null,
+      maxActive: null,
+      mapPort: false,
     });
 
     const row = await ctx.prisma.downloadClientConfig.findFirstOrThrow();

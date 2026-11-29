@@ -58,6 +58,19 @@ export const DOWNLOAD_CLIENT_LABELS: Record<DownloadClientType, string> = {
   transmission: "Transmission",
 };
 
+/** Blank or 0 means "not set". */
+const optionalNumber = (max: number, whole = false) =>
+  z.preprocess(
+    (v) => (v === "" || v === null || v === undefined || v === 0 || v === "0" ? undefined : v),
+    (whole
+      ? z.coerce.number({ error: "Enter a number" }).int("Whole numbers only")
+      : z.coerce.number({ error: "Enter a number" })
+    )
+      .positive("Enter a number above 0")
+      .max(max)
+      .optional(),
+  );
+
 /** KiB/s; blank or 0 = unlimited. */
 const speedLimit = z.preprocess(
   (v) => (v === "" || v === null ? undefined : v),
@@ -90,6 +103,14 @@ export const downloadClientInputSchema = z
     /** Built in only. */
     downloadLimitKib: speedLimit,
     uploadLimitKib: speedLimit,
+    /** Stop seeding after uploading this multiple of the torrent's size. Blank = no ratio. */
+    seedRatio: optionalNumber(100),
+    /** Stop seeding this many hours after it finishes. Blank = no time limit. */
+    seedHours: optionalNumber(24 * 365, true),
+    /** How many torrents download at once. Blank = no cap. */
+    maxActive: optionalNumber(100, true),
+    /** Ask the router to forward the incoming peer port. */
+    mapPort: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.type !== "builtin" && !v.baseUrl) ctx.addIssue({ code: "custom", path: ["baseUrl"], message: "Enter the client's address" });
@@ -111,6 +132,11 @@ export interface DownloadClientView {
   localPath: string | null;
   downloadLimitKib: number | null;
   uploadLimitKib: number | null;
+  /** Null: seed for as long as the torrent is left running. */
+  seedRatio: number | null;
+  seedHours: number | null;
+  maxActive: number | null;
+  mapPort: boolean;
 }
 
 export interface DownloadClientSettingsView {

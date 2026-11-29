@@ -7,7 +7,7 @@ import {
   type DownloadClientInput,
   type DownloadClientType,
 } from "@hivelive/shared";
-import { Button, FormAlert, SelectField, TextField } from "../ui";
+import { Button, FormAlert, SelectField, Switch, TextField } from "../ui";
 import { useDownloadClientSettings, useRemoveDownloadClient, useSaveDownloadClient } from "../../hooks/useDownloads";
 import { api, ApiError } from "../../lib/api";
 
@@ -46,9 +46,11 @@ export function DownloadClientSettings() {
   const [type, setType] = useState<DownloadClientType>("qbittorrent");
   // Follow what's in use once it loads (and after saving or disconnecting).
   const [loaded, setLoaded] = useState<DownloadClientType | null>(null);
+  const [mapPort, setMapPort] = useState(false);
   if (data && current && loaded !== current) {
     setLoaded(current);
     setType(current);
+    setMapPort(client?.type === current && client.mapPort);
   }
   const types = DOWNLOAD_CLIENT_TYPES.filter((t) => t !== "builtin" || builtin.available || client?.type === "builtin");
   const isBuiltin = type === "builtin";
@@ -61,7 +63,16 @@ export function DownloadClientSettings() {
     const text = (key: string) => String(f.get(key) ?? "");
     const parsed = downloadClientInputSchema.safeParse(
       isBuiltin
-        ? { type, savePath: text("savePath"), downloadLimitKib: text("downloadLimitKib"), uploadLimitKib: text("uploadLimitKib") }
+        ? {
+            type,
+            savePath: text("savePath"),
+            downloadLimitKib: text("downloadLimitKib"),
+            uploadLimitKib: text("uploadLimitKib"),
+            seedRatio: text("seedRatio"),
+            seedHours: text("seedHours"),
+            maxActive: text("maxActive"),
+            mapPort,
+          }
         : {
             type,
             baseUrl: f.get("baseUrl") || undefined,
@@ -181,6 +192,42 @@ export function DownloadClientSettings() {
                   hint="Covers seeding and streaming too."
                   error={fields.uploadLimitKib}
                 />
+                <TextField
+                  label="Seed until ratio"
+                  name="seedRatio"
+                  inputMode="decimal"
+                  placeholder="Keep seeding"
+                  defaultValue={saved?.seedRatio ?? ""}
+                  hint="2 uploads twice the torrent's size, then pauses. A title shared to the people's library keeps seeding."
+                  error={fields.seedRatio}
+                />
+                <TextField
+                  label="Seed for hours"
+                  name="seedHours"
+                  inputMode="numeric"
+                  placeholder="Keep seeding"
+                  defaultValue={saved?.seedHours ?? ""}
+                  hint="Pauses this long after the download finishes. Either this or the ratio is enough."
+                  error={fields.seedHours}
+                />
+                <TextField
+                  label="Downloads at once"
+                  name="maxActive"
+                  inputMode="numeric"
+                  placeholder="No cap"
+                  defaultValue={saved?.maxActive ?? ""}
+                  hint="Further downloads wait, and start when one finishes."
+                  error={fields.maxActive}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-medium">Open a port on the router</p>
+                  <p className="text-sm text-zinc-400">
+                    Asks the router, with UPnP or NAT-PMP, to forward the incoming peer port. Leave this off if you forward the port yourself, or if you don't want one opened.
+                  </p>
+                </div>
+                <Switch checked={mapPort} onChange={setMapPort} label="Open a port on the router" />
               </div>
             </>
           ) : (

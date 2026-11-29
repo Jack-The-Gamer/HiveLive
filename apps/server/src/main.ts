@@ -166,10 +166,12 @@ const { kv, jobs } = createRuntime(prisma, databaseUrl);
  */
 let torrents: { engine: InstanceType<typeof EngineProcess>; builtin: InstanceType<typeof BuiltinClient> } | undefined;
 if (role === "all") {
+  const savedClient = await prisma.downloadClientConfig.findFirst({ where: { isDefault: true } });
   const engine = new EngineProcess({
     previewRoot: join(config.cacheRoot, "preview"),
     port: config.preview.port,
     discovery: config.preview.discovery,
+    mapPort: savedClient?.type === "builtin" && savedClient.mapPort,
     store: prismaTorrentStore(prisma, new SecretBox(config.masterKey)),
     log: (m) => console.warn(m),
   });
