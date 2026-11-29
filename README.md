@@ -3,7 +3,7 @@
 Self-hosted media manager: search your own indexers, stream, and keep a clean library with metadata.
 Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/blueprint.md).
 
-**Version 0.2.3** ([changelog](CHANGELOG.md)): accounts with optional two-factor, a Windows tray icon, and a people's library whose listings are signed. Free software under the [GNU AGPL v3](LICENSE).
+**Version 0.2.4** ([changelog](CHANGELOG.md)): updates you install from inside the app (Windows installer and portable builds), checked against HiveLive's release signature. Free software under the [GNU AGPL v3](LICENSE).
 
 **Status:**
 - **Phase 1 is complete:**
