@@ -97,9 +97,15 @@ export function backgroundLog(dataDir: string): string {
 /**
  * Starts this same command again as a hidden, detached process without --background, its output appended to
  * `logFile`, and returns at once (so a shortcut's window, if any, is gone in a moment). The new process does
- * what the flags say, e.g. opens the browser once it's up for --open.
+ * what the flags say, e.g. opens the browser once it's up for --open. Pass the environment this process was
+ * launched with, so the new one works out its own defaults (main.ts's launchEnv): after an update those differ.
  */
-export function startDetached(logFile: string, argv: string[] = process.argv, execArgv: string[] = process.execArgv): number | undefined {
+export function startDetached(
+  logFile: string,
+  argv: string[] = process.argv,
+  execArgv: string[] = process.execArgv,
+  env: NodeJS.ProcessEnv = process.env,
+): number | undefined {
   const [, script, ...rest] = argv;
   const fd = openSync(logFile, "a");
   try {
@@ -108,7 +114,7 @@ export function startDetached(logFile: string, argv: string[] = process.argv, ex
       detached: true,
       stdio: ["ignore", fd, fd],
       windowsHide: true,
-      env: process.env,
+      env,
     });
     child.unref();
     return child.pid;

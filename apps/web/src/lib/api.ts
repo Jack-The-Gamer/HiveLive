@@ -270,11 +270,13 @@ export const api = {
     saveSettings: (enabled: boolean) => request<PreviewSettingsView>("PUT", "/settings/preview", { enabled }),
   },
 
-  /** Admin: this version and the latest release. */
+  /** Admin: this version, the latest release, and installing it. */
   updates: {
     status: () => request<UpdateStatusView>("GET", "/settings/updates"),
     check: () => request<UpdateStatusView>("POST", "/settings/updates/check"),
     save: (enabled: boolean) => request<UpdateStatusView>("PUT", "/settings/updates", { enabled }),
+    /** Downloads, checks and installs that release; HiveLive restarts on it (addendum 4). */
+    install: (version: string) => request<UpdateStatusView>("POST", "/settings/updates/install", { version }),
   },
 
   /** URL for <track src>: the subtitle as WebVTT, shifted by offsetMs. */

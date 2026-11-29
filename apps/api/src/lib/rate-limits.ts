@@ -19,6 +19,8 @@ export const RATE_LIMITS = {
   pluginInstall: { max: 10, timeWindow: "1 minute" },
   /** "Check now" for updates (asks GitHub, which limits callers). */
   updateCheck: { max: 10, timeWindow: "1 minute" },
+  /** Installing an update (downloads a whole build from GitHub). */
+  updateInstall: { max: 5, timeWindow: "10 minutes" },
 } as const;
 
 export const limit = (name: keyof typeof RATE_LIMITS) => ({

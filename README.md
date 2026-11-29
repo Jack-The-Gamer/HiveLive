@@ -44,6 +44,7 @@ Design docs live in [`docs/`](docs/) — start with [`docs/blueprint.md`](docs/b
   - started (phase D): a [portable build](#portable-build) with its own Node and FFmpeg, [installers](#installers) for Windows, Linux (.deb) and macOS (.dmg), and a [release workflow](#releases) that builds them all
   - done: [update checks](#updates) for admins (phase D is complete)
   - done: a [first-run flow](#first-run): library folder, indexers and TMDB right after the admin account (phase E)
+- **In-app updates** ([addendum 4](docs/blueprint-addendum-4-in-app-updates.md)): the Windows installer and portable builds update from Settings → Updates, after checking the release's signature. See [Updates](#updates).
 
 **Runs on** Windows, macOS and Linux (x64 and Apple Silicon/ARM), either with Docker (recommended for a home server or NAS) or from source. With Docker there are two setups:
 - **Standard** (`docker/docker-compose.yml`): HiveLive and Postgres containers. Recommended when several people use it at once, or for big libraries.
@@ -259,11 +260,19 @@ The app side, usable from any build: `--background` starts HiveLive as a hidden 
 
 ### Updates
 
-Admins see a notice when a newer HiveLive is published, linking to its release (with the installers), and **Settings → Updates** shows this version and the latest one. Nothing updates itself: install the newer version as you installed this one.
+Admins see a notice when a newer HiveLive is published, linking to its release (with the installers), and **Settings → Updates** shows this version and the latest one.
+
+**Update and restart** ([addendum 4](docs/blueprint-addendum-4-in-app-updates.md)) installs it from there, on the Windows installer and on portable builds. HiveLive downloads the release's file for this machine and checks that the release's `SHA256SUMS` was signed by HiveLive's release key and lists that file. Then it installs it and restarts, and the page reloads on the new version. Playback and downloads pause for a minute or two. Nothing installs unless an admin clicks.
+- **Windows installer:** runs the new setup silently. It stops HiveLive, replaces it and starts it again.
+- **Portable build:** the new build stops this one, swaps its files in (the old ones wait in `.previous/`), and starts it. If it doesn't answer within 3 minutes, the old version goes back. The portable folder must be writable. Afterwards HiveLive runs in the background (`--background`).
+- **macOS app, Linux .deb, Docker, a checkout:** Settings → Updates says how to update (replace the app from the .dmg; `sudo apt install` the new .deb; `docker compose pull && docker compose up -d`; `git pull`).
+- **The database is copied first.** When a HiveLive using PGlite (the installers, portable builds, Docker lite) starts on a new version, it copies `DATA_DIR/db` to `DATA_DIR/backups/db-before-<version>` before upgrading it, and keeps the two newest copies. To go back: stop HiveLive, replace `DATA_DIR/db` with the copy, and install the earlier version. A Postgres server is yours to back up.
+- **Logs:** `DATA_DIR/logs/update.log`.
 
 - **What it sends:** while an admin uses HiveLive, at most once a day (or with **Check now**), one request to GitHub's API for the latest release of `UPDATE_CHECK_REPO` (default `Jack-The-Gamer/HiveLive`), with a generic `User-Agent` and nothing about this server. Drafts and pre-releases are ignored.
 - **Turning it off:** the switch in Settings → Updates, or `UPDATE_CHECK=false` (in `.env`, `docker/.env` or `settings.env`), which Settings can't override.
 - **The version** comes from `package.json` in a checkout or Docker, and from the package's own marker in an installed build.
+- **Release key:** `node scripts/release-key.mjs generate` makes it once. It saves the private key outside the repository and puts the public key in `apps/api/src/lib/release-key.ts`. Add the private key file's contents as the repository secret `RELEASE_SIGNING_KEY`: on GitHub under Settings → Secrets and variables → Actions, or with `gh secret set RELEASE_SIGNING_KEY --body "$(cat <file>)"` (PowerShell: `--body (Get-Content -Raw <file>)`). Then commit `release-key.ts`. The release workflow then signs `SHA256SUMS` (`SHA256SUMS.sig`). A build without a public key, or a release without a signature, can't update from inside the app. Forks with their own releases set `UPDATE_PUBLIC_KEY` with `UPDATE_CHECK_REPO`.
 
 ### Releases
 

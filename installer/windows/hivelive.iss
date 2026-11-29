@@ -8,6 +8,7 @@
 ;   - Start menu "Stop HiveLive": shuts it down cleanly.
 ;   - Startup (optional, on by default): starts it in the background at sign-in.
 ; Updating installs over the top: the running HiveLive is stopped first, and the old app files are replaced.
+; When HiveLive updates itself (addendum 4) it runs this with /VERYSILENT /RELAUNCH=1, which starts it again after.
 
 #ifndef SourceDir
   #error Pass /DSourceDir=<the packaged build's folder>
@@ -66,6 +67,8 @@ Name: "{userstartup}\HiveLive"; Filename: "{app}\node.exe"; Parameters: """{app}
 
 [Run]
 Filename: "{app}\node.exe"; Parameters: """{app}\app\src\main.js"" --background --open"; WorkingDir: "{app}\app"; Description: "Start HiveLive and open it"; Flags: postinstall nowait runminimized skipifsilent
+; An update from inside HiveLive: start it again in the background (the browser that asked reloads by itself).
+Filename: "{app}\node.exe"; Parameters: """{app}\app\src\main.js"" --background"; WorkingDir: "{app}\app"; Flags: nowait runhidden; Check: RelaunchAfterUpdate
 
 [UninstallRun]
 Filename: "{app}\node.exe"; Parameters: """{app}\app\src\main.js"" --stop"; WorkingDir: "{app}\app"; Flags: runhidden waituntilterminated; RunOnceId: "StopHiveLive"
@@ -74,6 +77,12 @@ Filename: "{app}\node.exe"; Parameters: """{app}\app\src\main.js"" --stop"; Work
 FinishedLabel=HiveLive is installed. It opens in your browser at http://localhost:8080; the first visit creates the admin account. Your data is kept in %LOCALAPPDATA%\HiveLive.
 
 [Code]
+// HiveLive ran this installer to update itself (/RELAUNCH=1, silent): start it again when done.
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
 // An update: stop the HiveLive that's running from this folder (cleanly) before its files are replaced.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var

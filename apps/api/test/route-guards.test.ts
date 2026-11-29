@@ -104,6 +104,7 @@ describe("route guards", () => {
         "POST /api/v1/settings/p2p-index/sync",
         "POST /api/v1/settings/plugins",
         "POST /api/v1/settings/updates/check",
+        "POST /api/v1/settings/updates/install",
         "POST /api/v1/settings/users",
         "POST /api/v1/settings/users/:id/totp/disable",
         "POST /api/v1/settings/users/:id/unlock",

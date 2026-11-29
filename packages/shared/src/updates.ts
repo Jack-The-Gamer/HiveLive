@@ -15,10 +15,34 @@ export interface UpdateStatusView {
   checkedAt: string | null;
   /** Why the last check failed, if it did. */
   error: string | null;
+  /** Installing it from inside the app (addendum 4). */
+  install: UpdateInstallView;
+}
+
+/** How this HiveLive was installed, which decides whether it can update itself (addendum 4). */
+export type InstallKind = "windows-installer" | "portable" | "macos-app" | "deb" | "docker" | "source";
+
+export interface UpdateInstallView {
+  kind: InstallKind;
+  /** HiveLive can download, check and install the newer release itself. */
+  canInstall: boolean;
+  /** When it can't: why, and how to update instead. */
+  manual: string | null;
+  /** downloading → installing → (HiveLive restarts on the new version); failed keeps the reason in `error`. */
+  state: "idle" | "downloading" | "installing" | "failed";
+  /** 0 to 1 while downloading, when the size is known. */
+  progress: number | null;
+  /** The version being installed. */
+  version: string | null;
+  error: string | null;
 }
 
 export const updateSettingsSchema = z.object({ enabled: z.boolean() });
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
+
+/** The version the admin was shown: installing only goes ahead if it's still the newer release. */
+export const updateInstallSchema = z.object({ version: z.string().min(1).max(64) });
+export type UpdateInstallInput = z.infer<typeof updateInstallSchema>;
 
 /**
  * Compares versions like 1.2.3, v1.2.3 or 1.2.3-beta.1: >0 when a is newer, <0 when older, 0 when the same.

@@ -22,7 +22,7 @@ export function UpdateNotice({ isAdmin }: { isAdmin: boolean }) {
         </a>
         <span className="text-amber-200/70"> · </span>
         <Link to="/settings#updates-heading" className="underline hover:text-amber-50">
-          Update settings
+          {data.install.canInstall ? "Update now" : "How to update"}
         </Link>
       </p>
       <button

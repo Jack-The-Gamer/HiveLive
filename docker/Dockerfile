@@ -23,7 +23,9 @@ RUN pnpm install --frozen-lockfile --filter "@hivelive/server..." --filter "@hiv
   && pnpm --filter @hivelive/web build
 
 FROM base AS runtime
+# HIVELIVE_INSTALL: Settings → Updates says to pull a new image instead of offering to update itself (addendum 4).
 ENV NODE_ENV=production \
+    HIVELIVE_INSTALL=docker \
     API_HOST=0.0.0.0 \
     API_PORT=3000 \
     DATA_DIR=/data \

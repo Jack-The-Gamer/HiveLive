@@ -25,7 +25,7 @@ export interface TestContext {
 }
 
 export async function createTestContext(
-  options: Pick<AppDeps, "indexerOptions" | "onRoute"> & {
+  options: Pick<AppDeps, "indexerOptions" | "onRoute" | "updateInstaller"> & {
     mediaRoot?: string;
     env?: Record<string, string>;
     /** A shared torrent engine and built-in client, as one-process HiveLive has (the test closes the engine). */
@@ -63,6 +63,7 @@ export async function createTestContext(
     jobs,
     indexerOptions: options.indexerOptions,
     onRoute: options.onRoute,
+    updateInstaller: options.updateInstaller,
     torrents: options.torrents?.(prisma),
   });
 

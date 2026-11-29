@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Updates
+- On Windows (installer) and portable builds, admins can click **Update and restart** in Settings → Updates. HiveLive downloads the new release, checks that its checksums were signed by HiveLive's release key, installs it and starts again. The page reloads on the new version. A portable update that doesn't start goes back to the old version. The macOS app, the Linux .deb and Docker show how to update instead.
+- When a HiveLive using PGlite starts on a new version, it first copies its database to `DATA_DIR/backups/`, keeping the two newest copies.
+
+### Releases
+- The release workflow signs `SHA256SUMS` with the `RELEASE_SIGNING_KEY` secret (`node scripts/release-key.mjs generate` makes the key).
+
 ## 0.2.3 (2026-11-29)
 
 ### Search

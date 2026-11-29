@@ -8,6 +8,7 @@ import { useWatchRealtime } from "../hooks/useWatch";
 import { Logo } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
 import { UpdateNotice } from "./UpdateNotice";
+import { UpdateProgress } from "./UpdateProgress";
 
 export const NAV_ITEMS: Array<{ to: string; label: string; icon: LucideIcon }> = [
   { to: "/discover", label: "Discover", icon: Compass },
@@ -105,6 +106,7 @@ export function AppLayout() {
         <UpdateNotice isAdmin={user?.role === "ADMIN"} />
         <Outlet />
       </main>
+      <UpdateProgress isAdmin={user?.role === "ADMIN"} />
 
       {/* Mobile bottom tabs */}
       <nav

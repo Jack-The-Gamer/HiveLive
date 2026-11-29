@@ -61,6 +61,7 @@ Per client IP, and each row has its own counter (`apps/api/src/lib/rate-limits.t
 | Saving or testing a webhook | 10 per minute |
 | Uploading a plugin | 10 per minute |
 | Checking for updates now | 10 per minute |
+| Installing an update | 5 per 10 minutes |
 
 Behind a proxy, client IPs come from `X-Forwarded-For` only when `TRUST_PROXY=true`. Set it only when HiveLive
 is reachable through your reverse proxy alone; otherwise anyone could pick their own IP. Counts are kept in the
@@ -85,6 +86,13 @@ database, so they're shared when the API and worker run separately.
   for the configured repository's latest release, with a generic `User-Agent: HiveLive` and nothing else: no
   cookies, ids, version or counts. Admins turn it off in Settings → Updates; `UPDATE_CHECK=false` turns it off
   for good. Nothing is downloaded or installed automatically.
+- **Installing an update** (addendum 4, admins only): HiveLive downloads the release's `SHA256SUMS`,
+  `SHA256SUMS.sig` and the one file for this install. Downloads come only from that repository's GitHub release
+  downloads, or the `UPDATE_CHECK_API` origin. It checks the signature (Ed25519) against the public key built into
+  the app (`apps/api/src/lib/release-key.ts`, or `UPDATE_PUBLIC_KEY`), then the file's SHA-256, and only then
+  runs it. A checksum alone wouldn't help against someone able to replace the release's files. The private key
+  is only in the release workflow's secrets. Anyone who can set HiveLive's environment can change the key, but they
+  can already run code as HiveLive.
 
 ## Stored secrets
 

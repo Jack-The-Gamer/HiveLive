@@ -12,6 +12,8 @@
  *   - --background starts it as a hidden process logging to DATA_DIR/logs/hivelive.log (unless it's already
  *     running) and returns; --stop asks a running one to shut down cleanly; --wait waits (up to 2 minutes) for one
  *     something else is starting, e.g. launchd, without starting another. Shortcuts and installers use these.
+ *   - --apply-update <folder> is run by a downloaded portable build to replace the HiveLive in <folder> with
+ *     itself (addendum 4, apply-update.ts).
  *   - Data: DATA_DIR (./data in a checkout; the OS's usual per-user folder in a packaged build), holding the
  *     database, master.key, media/, downloads/, cache/ and plugins/ unless those are set on their own, and an
  *     optional settings.env with any of the settings an .env file takes.
@@ -27,6 +29,8 @@ import { parseArgs } from "node:util";
 import { findWorkspaceRoot, loadWorkspaceEnv, resolveDataPath } from "@hivelive/shared/node";
 import { backgroundLog, controlPath, isListening, listenForStop, requestStop, startDetached } from "./control.js";
 import { shouldShowTray, startTray, type Tray } from "./tray.js";
+import { backupDatabaseBeforeUpgrade } from "./backup.js";
+import { createUpdater, detectInstall } from "./updater.js";
 import {
   applyDefaults,
   browserUrl,
@@ -39,6 +43,12 @@ import {
   packagedHome,
 } from "./packaged.js";
 
+/**
+ * The environment HiveLive was started with, before .env, settings.env and the packaged defaults (which include
+ * the version) are added. What an update starts gets this, so the new version reads its own defaults.
+ */
+const launchEnv: NodeJS.ProcessEnv = { ...process.env };
+
 const { values: args } = parseArgs({
   options: {
     role: { type: "string", default: "all" },
@@ -48,6 +58,7 @@ const { values: args } = parseArgs({
     background: { type: "boolean", default: false },
     stop: { type: "boolean", default: false },
     wait: { type: "boolean", default: false },
+    "apply-update": { type: "string" },
   },
 });
 const role = args.role as "all" | "api" | "worker";
@@ -81,6 +92,24 @@ if (args.stop) {
 const host = process.env.API_HOST || "127.0.0.1";
 const port = Number(process.env.API_PORT) || 3000;
 const url = browserUrl(host, port);
+if (args["apply-update"]) {
+  const { applyUpdate, ownBuildFolder } = await import("./apply-update.js");
+  const log = (m: string) => console.log(`[${new Date().toISOString()}] ${m}`);
+  try {
+    const result = await applyUpdate({
+      source: ownBuildFolder(),
+      target: args["apply-update"],
+      control: controlPath(dataDir),
+      health: healthUrl(host, port),
+      log,
+      env: launchEnv,
+    });
+    process.exit(result === "updated" ? 0 : 1);
+  } catch (err) {
+    log(`Update failed: ${(err as Error).stack ?? err}`);
+    process.exit(1);
+  }
+}
 if (args.wait) {
   const end = Date.now() + 120_000;
   while (!(await isRunning(healthUrl(host, port)))) {
@@ -103,7 +132,7 @@ if ((args.open || args.background) && role !== "worker" && (await running())) {
 }
 if (args.background) {
   const logFile = backgroundLog(dataDir);
-  startDetached(logFile);
+  startDetached(logFile, process.argv, process.execArgv, launchEnv);
   console.log(`HiveLive is starting in the background (log: ${logFile}).`);
   process.exit(0);
 }
@@ -157,7 +186,14 @@ const env: NodeJS.ProcessEnv = {
 };
 const config = loadConfig(env);
 
+// A copy of a PGlite database before a new version migrates it (addendum 4).
+const pgliteFolder = isPgliteUrl(databaseUrl) ? databaseUrl.slice("pglite:".length) : null;
+const versionStarted =
+  pgliteFolder && pgliteFolder !== "memory"
+    ? backupDatabaseBeforeUpgrade({ dataDir, dbDir: pgliteFolder, version: config.version, log: (m) => console.log(m) })
+    : () => {};
 await migrateDatabase(databaseUrl);
+versionStarted();
 const prisma = createPrismaClient(databaseUrl);
 const { kv, jobs } = createRuntime(prisma, databaseUrl);
 
@@ -188,7 +224,18 @@ const libraryFolder = await LibraryFolder.load({
   lockedBy: config.mediaRootLocked ? "MEDIA_ROOT" : null,
 });
 const app: Awaited<ReturnType<typeof buildApp>> | null =
-  role === "worker" ? null : await buildApp({ config, prisma, kv, jobs, torrents, libraryFolder });
+  role === "worker"
+    ? null
+    : await buildApp({
+        config,
+        prisma,
+        kv,
+        jobs,
+        torrents,
+        libraryFolder,
+        // Updating restarts the whole process, so only a HiveLive running everything updates itself.
+        updateInstaller: role === "all" ? createUpdater({ install: detectInstall(home), dataDir, env: launchEnv, log: (m) => console.log(m) }) : undefined,
+      });
 if (torrents) {
   const restored = await torrents.engine.restore();
   if (restored) console.log(`Built-in download client: ${restored} torrent(s) restored`);

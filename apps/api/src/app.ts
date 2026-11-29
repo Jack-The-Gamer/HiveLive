@@ -54,7 +54,9 @@ import { updateSettingsRoutes } from "./routes/settings-updates.js";
 import { userSettingsRoutes } from "./routes/settings-users.js";
 import { LibraryFolderService } from "./services/library-folder-service.js";
 import { NetworkService } from "./services/network-service.js";
-import { UpdateService } from "./services/update-service.js";
+import { UpdateService, type UpdateInstaller } from "./services/update-service.js";
+
+export type { UpdateInstaller } from "./services/update-service.js";
 
 export interface AppDeps {
   config: Config;
@@ -74,6 +76,11 @@ export interface AppDeps {
    * the API loads its own.
    */
   libraryFolder?: LibraryFolder;
+  /**
+   * How this install applies an update (addendum 4; apps/server's updater). Without it, Settings → Updates only
+   * says how to update.
+   */
+  updateInstaller?: UpdateInstaller;
   /** Test hook: swap indexer adapters or timeouts. */
   indexerOptions?: Pick<IndexerServiceDeps, "adapters" | "timeoutMs">;
   /** Test hook: told about every route as it's registered (the route-guard test checks each one). */
@@ -248,7 +255,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     notifications,
     plugins,
     p2p,
-    updates: new UpdateService({ prisma: deps.prisma, kv: deps.kv, version: deps.config.version, updates: deps.config.updates }),
+    updates: new UpdateService({
+      prisma: deps.prisma,
+      kv: deps.kv,
+      version: deps.config.version,
+      updates: deps.config.updates,
+      downloadDir: join(deps.config.dataDir, "updates"),
+      installer: deps.updateInstaller,
+    }),
   };
 
   await app.register(healthRoutes, { ...routeDeps, prefix: API_PREFIX });
@@ -279,6 +293,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(playbackSettingsRoutes, { ...routeDeps, prefix: `${API_PREFIX}/settings/playback` });
 
   await attachRealtime(app, { kv: deps.kv, sessions, trustProxy: deps.config.trustProxy, publicUrl: deps.config.publicUrl });
+
+  // What an earlier update left in DATA_DIR/updates, once the process that applied it has surely exited.
+  const updateCleanup = setTimeout(() => void routeDeps.updates.cleanUp(), 10 * 60_000).unref();
+  app.addHook("onClose", () => clearTimeout(updateCleanup));
 
   return app;
 }

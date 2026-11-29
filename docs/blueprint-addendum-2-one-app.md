@@ -136,6 +136,7 @@ As built:
 - **Installers:** Windows `.exe`/`.msi`, macOS `.dmg`, Linux AppImage + `.deb`. They install HiveLive as a background
   service that starts at login/boot, plus a shortcut (and a tray icon, see Decision 4) that opens it in the browser.
 - **Updates:** the app checks for a new release and tells the admin; installing it is a download + run, not silent.
+  (Superseded for the Windows installer and portable builds by [addendum 4](blueprint-addendum-4-in-app-updates.md).)
 - **Data folder:** the OS's usual per-user place (`%LOCALAPPDATA%\HiveLive`, `~/Library/Application Support/HiveLive`,
   `~/.local/share/hivelive`; see Progress below), changeable in setup. Holds the database, `master.key`, cache,
   plugins; media and downloads default under it.

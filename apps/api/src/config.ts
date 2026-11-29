@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { allowedImageHosts, providerUrls } from "@hivelive/metadata-adapters";
 import { appVersion, resolveDataPath, resolveMediaRoot } from "@hivelive/shared/node";
+import { RELEASE_PUBLIC_KEY } from "./lib/release-key.js";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -47,6 +48,8 @@ const envSchema = z.object({
   UPDATE_CHECK_REPO: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "owner/name").default("Jack-The-Gamer/HiveLive"),
   /** GitHub's API address (tests point it at a mock). */
   UPDATE_CHECK_API: z.url().default("https://api.github.com"),
+  /** The release signing key in-app updates check downloads against (addendum 4): forks with their own releases set theirs. */
+  UPDATE_PUBLIC_KEY: z.string().regex(/^[\w-]{43}$/, "an Ed25519 public key, 32 bytes in base64url").optional().or(z.literal("")),
   HIVELIVE_MASTER_KEY: z
     .string({ error: "HIVELIVE_MASTER_KEY is required" })
     .refine((v) => Buffer.from(v, "base64").length === 32, "HIVELIVE_MASTER_KEY must be 32 bytes, base64-encoded"),
@@ -92,8 +95,8 @@ export interface Config {
   pluginsDir: string;
   /** This HiveLive's version (appVersion). */
   version: string;
-  /** Checking GitHub for a newer release (addendum 2, phase D). */
-  updates: { allowed: boolean; repo: string; apiUrl: string };
+  /** Checking GitHub for a newer release (addendum 2, phase D), and the key in-app updates check (addendum 4; "" = none). */
+  updates: { allowed: boolean; repo: string; apiUrl: string; publicKey: string };
   /** Hosts the image cache may fetch from. */
   imageHosts: string[];
   /** Provider endpoints (overridable to point at mocks). */
@@ -132,7 +135,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicUrl: e.HIVELIVE_PUBLIC_URL || null,
     allowLocalhostWebhooks: e.WEBHOOK_ALLOW_LOCALHOST === "true",
     version: appVersion(env),
-    updates: { allowed: e.UPDATE_CHECK === "true", repo: e.UPDATE_CHECK_REPO, apiUrl: e.UPDATE_CHECK_API.replace(/\/+$/, "") },
+    updates: { allowed: e.UPDATE_CHECK === "true", repo: e.UPDATE_CHECK_REPO, apiUrl: e.UPDATE_CHECK_API.replace(/\/+$/, ""), publicKey: e.UPDATE_PUBLIC_KEY || RELEASE_PUBLIC_KEY },
     imageHosts: allowedImageHosts(env),
     providers: providerUrls(env),
   };
