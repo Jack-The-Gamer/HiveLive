@@ -29,8 +29,8 @@ export const previewRoutes: FastifyPluginAsync<RouteDeps> = async (app, { previe
   app.get("/support", () => previews.support());
 
   app.post("/", limit("startPreview"), async (req, reply) => {
-    const { resultId } = startPreviewSchema.parse(req.body);
-    return reply.code(201).send(await previews.start(req.user!.id, resultId));
+    const body = startPreviewSchema.parse(req.body);
+    return reply.code(201).send(await previews.start(req.user!.id, body));
   });
 
   app.get<IdParams>("/:id", (req) => {

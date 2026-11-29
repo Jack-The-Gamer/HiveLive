@@ -118,7 +118,14 @@ describe("episodes", () => {
     expect(cw).toEqual([expect.objectContaining({ kind: "next", fileId: e2!.fileId, episode: expect.objectContaining({ seasonNumber: 1, episodeNumber: 2 }) })]);
 
     const info = await get<PlaybackInfo>(`/api/v1/library/files/${e1!.fileId}/playback`);
-    expect(info.next).toEqual({ fileId: e2!.fileId, seasonNumber: 1, episodeNumber: 2, title: "Episode 2" });
+    expect(info.next).toEqual({
+      fileId: e2!.fileId,
+      seasonNumber: 1,
+      episodeNumber: 2,
+      title: "Episode 2",
+      quality: null,
+      stream: null,
+    });
     expect((await get<PlaybackInfo>(`/api/v1/library/files/${e3!.fileId}/playback`)).next).toBeNull(); // E4 isn't downloaded
 
     const detail = await get<LibraryItemDetail>(`/api/v1/library/${item.id}`);

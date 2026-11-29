@@ -126,6 +126,7 @@ function toStored(hit: P2pHit): StoredResult {
     leechers: 0,
     indexerName: P2P_INDEX_NAME,
     publishedAt: null,
+    listedBy: hit.listedBy,
     quality: hit.quality,
     infoHash: hit.infoHash,
     magnetUri: magnetFor(hit.infoHash, hit.title),
@@ -138,7 +139,13 @@ function mergeHits(hits: P2pHit[]): P2pHit[] {
   for (const hit of hits) {
     const existing = best.get(hit.infoHash);
     if (!existing) best.set(hit.infoHash, hit);
-    else best.set(hit.infoHash, { ...(hit.seeders >= existing.seeders ? hit : existing), seeders: Math.max(hit.seeders, existing.seeders) });
+    else {
+      best.set(hit.infoHash, {
+        ...(hit.seeders >= existing.seeders ? hit : existing),
+        seeders: Math.max(hit.seeders, existing.seeders),
+        listedBy: Math.max(hit.listedBy, existing.listedBy),
+      });
+    }
   }
   return [...best.values()];
 }

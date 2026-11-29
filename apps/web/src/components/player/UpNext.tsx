@@ -10,7 +10,7 @@ export function UpNext({
   onPlay,
   onCancel,
 }: {
-  next: { seasonNumber: number; episodeNumber: number; title: string | null };
+  next: { seasonNumber: number; episodeNumber: number; title: string | null; quality?: string | null };
   onPlay: () => void;
   onCancel: () => void;
 }) {
@@ -31,6 +31,7 @@ export function UpNext({
         S{pad(next.seasonNumber)}E{pad(next.episodeNumber)}
         {next.title ? ` · ${next.title}` : ""}
       </p>
+      {next.quality && <p className="mt-0.5 text-xs text-zinc-400">{next.quality}</p>}
       <div className="mt-3 flex gap-2">
         <button
           type="button"

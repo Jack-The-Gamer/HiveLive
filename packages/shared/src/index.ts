@@ -6,6 +6,7 @@ export * from "./first-run.js";
 export * from "./http-range.js";
 export * from "./indexers.js";
 export * from "./library.js";
+export * from "./media-entries.js";
 export * from "./metadata.js";
 export * from "./network.js";
 export * from "./notifications.js";

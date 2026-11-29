@@ -68,6 +68,7 @@ describe("P2P index", () => {
       quality: "1080p",
       infoHash: hash,
       seeders: 1,
+      listedBy: 1,
     });
   });
 });

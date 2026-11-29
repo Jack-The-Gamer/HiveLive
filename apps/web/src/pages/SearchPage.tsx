@@ -1,3 +1,4 @@
+import { groupSearchResults } from "@hivelive/shared";
 import { Search } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -8,6 +9,12 @@ import { Button, FormAlert } from "../components/ui";
 import { useCurrentUser } from "../hooks/useAuth";
 import { useSearchResults, useSearchState } from "../hooks/useSearch";
 import { usePageTitle } from "../hooks/usePageTitle";
+
+function ResultCount({ results, titles }: { results: number; titles: number }) {
+  const titleLabel = `${titles} title${titles === 1 ? "" : "s"}`;
+  if (results === titles) return titleLabel;
+  return `${titleLabel} · ${results} versions`;
+}
 
 function Notice({ children }: { children: ReactNode }) {
   // A status message: screen readers announce it when it changes.
@@ -84,7 +91,7 @@ export function SearchPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <IndexerStatusBar indexers={data.indexers} cached={data.cached} />
                   <p role="status" className={`text-sm text-zinc-400 ${isFetching ? "opacity-50" : ""}`}>
-                    {data.results.length} result{data.results.length === 1 ? "" : "s"}
+                    <ResultCount results={data.results.length} titles={groupSearchResults(data.results, state.sort).length} />
                     {data.totalBeforeFilters > data.results.length &&
                       ` · ${data.totalBeforeFilters - data.results.length} hidden by filters`}
                   </p>
@@ -92,7 +99,7 @@ export function SearchPage() {
 
                 {data.results.length > 0 ? (
                   <div className={isFetching ? "opacity-60 transition-opacity" : ""}>
-                    <ResultsList results={data.results} />
+                    <ResultsList results={data.results} sort={state.sort} />
                   </div>
                 ) : data.totalBeforeFilters > 0 && hasFilters ? (
                   <Notice>

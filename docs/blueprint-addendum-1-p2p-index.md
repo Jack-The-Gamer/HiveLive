@@ -61,6 +61,8 @@ This creates a distributed, organized alternative to public trackers — priorit
 
 The index is off until an admin opts in. Opting in shares the whole library, or only the titles they pick, with every other HiveLive that has also opted in, and search includes what those libraries list. It is one people's library for the app: anonymous in the sense that there is no account and no central server recording who shared what. A random id stands in for this install. Peers can see this machine's network address, the same way any torrent swarm can.
 
+Search shows one entry per film. A show is one entry too: seasons under the name, episodes under the season, and the releases of that episode under those. Releases are ordered by how many people are seeding and listing each one, with resolution only breaking a tie. A low score leaves the release where it is. When an episode ends and the next one plays on its own, that same order picks the release that starts: a file already in the library, or a listing others are seeding, when streaming is on.
+
 Peers find each other on the public BitTorrent DHT and exchange titles and infohashes directly. Each HiveLive keeps the listings it has heard, and drops a peer's listings a couple of days after that peer stops repeating them. Nothing is stored about a peer except that random id and the titles. Seeding stays in the download client you already use. End-to-end encryption beyond that client's protocol encryption, and phase 3 (ranking, verification, incentives), are not part of this version.
 
 ---

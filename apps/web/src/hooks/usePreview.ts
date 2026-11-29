@@ -32,7 +32,7 @@ export function usePreview(id: string) {
 export function useStartPreview() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (resultId: string) => api.previews.start(resultId),
+    mutationFn: (resultId: string) => api.previews.start({ resultId }),
     onSuccess: (view) => qc.setQueryData(previewKeys.session(view.id), view),
   });
 }

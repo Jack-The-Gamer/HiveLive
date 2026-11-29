@@ -120,7 +120,10 @@ export const p2pSearchParamsSchema = z.object({
 });
 
 export interface P2pHit extends P2pWireEntry {
+  /** Peers who said they are seeding. */
   seeders: number;
+  /** Peers who listed it recently, seeding or not. */
+  listedBy: number;
 }
 
 export const p2pSearchResponseSchema = z.object({

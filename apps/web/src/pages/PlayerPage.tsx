@@ -8,6 +8,7 @@ import { VideoPlayer, type PlayableSource, type PlaybackProgress, type VideoPlay
 import { FormAlert } from "../components/ui";
 import { usePlayback } from "../hooks/useLibrary";
 import { api } from "../lib/api";
+import { openNextEpisode } from "../lib/play-next";
 import { usePageTitle } from "../hooks/usePageTitle";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -73,7 +74,17 @@ function Player({ info, fromStart }: { info: PlaybackInfo; fromStart: boolean })
     },
     [file.id],
   );
-  const playNext = useCallback(() => info.next && navigate(`/watch/${info.next.fileId}`), [info.next, navigate]);
+  const playingNext = useRef(false);
+  const playNext = useCallback(() => {
+    const next = info.next;
+    if (!next || playingNext.current) return;
+    playingNext.current = true;
+    void openNextEpisode(next, navigate).catch((err: unknown) => {
+      playingNext.current = false;
+      setEnded(false);
+      setError(err instanceof Error ? err.message : "Couldn't start the next episode.");
+    });
+  }, [info.next, navigate]);
   const source = useMemo<PlayableSource>(
     () => ({
       key: file.id,

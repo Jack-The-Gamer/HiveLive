@@ -36,6 +36,11 @@ export interface SearchResult {
   quality: Quality | null;
   infoHash: string | null;
   magnetUri: string | null;
+  /**
+   * Installs that listed this torrent recently, including ones not seeding right now.
+   * Absent for an indexer result, where only the swarm size is known.
+   */
+  listedBy?: number;
 }
 
 export interface IndexerSearchStatus {

@@ -18,6 +18,7 @@ import { isInside, type LibraryRoots } from "@hivelive/shared/node";
 import type { SubtitleService } from "@hivelive/metadata-adapters";
 import { HttpError } from "../lib/errors.js";
 import { cachedImageUrl } from "./image-cache.js";
+import { nextLibraryRelease } from "./next-release.js";
 import type { PlaybackService } from "./playback-service.js";
 import type { TrackingService } from "./tracking-service.js";
 
@@ -202,7 +203,7 @@ export class LibraryService {
       full.episodeId
         ? tracking.episodeProgress(userId, [full.episodeId]).then((m) => m.get(full.episodeId!) ?? null)
         : tracking.movieProgress(userId, full.libraryItem.id),
-      full.episodeId ? tracking.episodeAfter(full.episodeId) : null,
+      full.episodeId ? nextLibraryRelease(this.deps.prisma, full.episodeId) : null,
     ]);
     return {
       file: this.fileView(full),
@@ -217,9 +218,7 @@ export class LibraryService {
       decision: caps ? this.deps.playback.decide(full, probe, caps) : null,
       support,
       resume,
-      next: next?.fileId
-        ? { fileId: next.fileId, seasonNumber: next.seasonNumber, episodeNumber: next.episodeNumber, title: next.title }
-        : null,
+      next,
     };
   }
 

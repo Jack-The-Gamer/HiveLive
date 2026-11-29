@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Search
+- A search for a film shows one entry, with each release listed under it. A show does the same, with seasons under the show and episodes under each season. Versions stay visible and sort by how many people are seeding and listing them. Resolution breaks a tie, and a low score never hides a release.
+
+### Playback
+- When an episode ends and the next one starts on its own, HiveLive plays the release of that episode that ranks highest: the file you already have, or a listing other people are seeding, when streaming is turned on. A thin swarm does not replace a copy in the library.
+
 ## 0.2.2 (2026-11-29)
 
 ### P2P index

@@ -235,7 +235,8 @@ export const api = {
   /** Watching a search result while it downloads (preview streaming). */
   previews: {
     support: () => request<PreviewSupport>("GET", "/stream/preview/support"),
-    start: (resultId: string) => request<PreviewView>("POST", "/stream/preview", { resultId }),
+    start: (body: { resultId: string } | { infoHash: string; title: string; sizeBytes: number }) =>
+      request<PreviewView>("POST", "/stream/preview", body),
     get: (id: string, caps: BrowserCaps) => request<PreviewView>("GET", `/stream/preview/${id}?${capsToQuery(caps)}`),
     selectFile: (id: string, fileIndex: number) => request<PreviewView>("PUT", `/stream/preview/${id}/file`, { fileIndex }),
     createSession: (id: string, caps: BrowserCaps, opts: { startSecs: number; audioIndex: number | null }) =>

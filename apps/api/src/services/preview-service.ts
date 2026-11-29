@@ -6,9 +6,12 @@ import { ffmpegStatus, probeFile } from "@hivelive/media";
 import { TorrentEngineError, type EngineApi, type RangeResponse } from "@hivelive/torrent-clients/engine";
 import {
   API_PREFIX,
+  P2P_INDEX_NAME,
   decidePlayback,
+  magnetFor,
   playabilityOf,
   type BrowserCaps,
+  type NextEpisodePlay,
   type MediaProbe,
   type PlaybackDecision,
   type PreviewFileView,
@@ -21,6 +24,7 @@ import {
 import { HttpError } from "../lib/errors.js";
 import type { DownloadService } from "./download-service.js";
 import type { IndexerService, StoredResult } from "./indexer-service.js";
+import { nextAfterRelease } from "./next-release.js";
 import type { PlaybackService } from "./playback-service.js";
 import type { TranscodeManager } from "./transcode-manager.js";
 
@@ -47,6 +51,8 @@ interface Session {
   lastAccess: number;
   downloadId: string | null;
   closed: boolean;
+  /** Computed once. Undefined until the first view. */
+  nextChoice?: NextEpisodePlay | null;
 }
 
 export interface PreviewServiceDeps {
@@ -66,6 +72,26 @@ export interface PreviewServiceDeps {
 
 const transcodeKey = (id: string) => `preview:${id}`;
 const containerOf = (name: string) => extname(name).slice(1).toLowerCase();
+
+/** A torrent auto-play chose. It was never a search result, so it isn't in the search cache. */
+function directResult(input: { title: string; infoHash: string; sizeBytes: number }): StoredResult {
+  const infoHash = input.infoHash.toLowerCase();
+  return {
+    id: `next:${infoHash}`,
+    indexerId: "p2p",
+    guid: infoHash,
+    title: input.title,
+    sizeBytes: input.sizeBytes,
+    seeders: 0,
+    leechers: 0,
+    indexerName: P2P_INDEX_NAME,
+    publishedAt: null,
+    quality: null,
+    infoHash,
+    magnetUri: magnetFor(infoHash, input.title),
+    downloadUrl: null,
+  };
+}
 
 /**
  * Preview streaming (blueprint §8.1): watch a search result from the swarm while it downloads, then optionally
@@ -102,11 +128,11 @@ export class PreviewService {
 
   // ---- sessions ----
 
-  async start(userId: string, resultId: string): Promise<PreviewView> {
+  async start(userId: string, input: { resultId: string } | { title: string; infoHash: string; sizeBytes: number }): Promise<PreviewView> {
     if (!(await this.settings()).enabled) {
       throw new HttpError(403, "PREVIEW_DISABLED", "Streaming while downloading is turned off. An admin can turn it on in Settings → Streaming.");
     }
-    const result = await this.deps.indexers.getStoredResult(resultId);
+    const result = "resultId" in input ? await this.deps.indexers.getStoredResult(input.resultId) : directResult(input);
     if (!result) throw new HttpError(410, "RESULT_EXPIRED", "This search result has expired. Search again.");
     if (!result.magnetUri && !result.downloadUrl) throw new HttpError(422, "NO_SOURCE", "This result has no magnet or torrent link");
 
@@ -277,7 +303,15 @@ export class PreviewService {
       playback,
       directUrl: s.state === "ready" ? `${API_PREFIX}/stream/preview/${s.id}/file` : null,
       downloadId: s.downloadId,
+      next: await this.nextOf(s),
     };
+  }
+
+  private async nextOf(s: Session): Promise<NextEpisodePlay | null> {
+    if (s.nextChoice === undefined) {
+      s.nextChoice = await nextAfterRelease(this.deps.prisma, s.result.title).catch(() => null);
+    }
+    return s.nextChoice;
   }
 
   /** The file over HTTP (byte ranges) for direct play in the browser. */

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CastMember, MatchStatus, MetadataProvider } from "./metadata.js";
 import type { AudioTrackView, PlaybackDecision, PlaybackSupport } from "./playback.js";
+import type { Quality } from "./search.js";
 import type { SubtitleTrackView } from "./subtitles.js";
 import { WATCH_STATUSES, type ItemWatchState, type NextUpView, type ProgressView } from "./tracking.js";
 
@@ -144,6 +145,19 @@ export interface PlaybackInfo {
   support: PlaybackSupport;
   /** Where you left off (offered as "Resume"). */
   resume: ProgressView | null;
-  /** The next episode, for "Up next" at the end. */
-  next: { fileId: string; seasonNumber: number; episodeNumber: number; title: string | null } | null;
+  /** The next episode, for "Up next" at the end. One of `fileId` or `stream` is set. */
+  next: NextEpisodePlay | null;
+}
+
+/**
+ * What auto-play starts when an episode ends. `fileId` is a copy already in the library.
+ * `stream` is a torrent to play while it downloads, chosen when that release ranks higher and streaming is on.
+ */
+export interface NextEpisodePlay {
+  seasonNumber: number;
+  episodeNumber: number;
+  title: string | null;
+  quality: Quality | null;
+  fileId: string | null;
+  stream: { infoHash: string; title: string; sizeBytes: number } | null;
 }

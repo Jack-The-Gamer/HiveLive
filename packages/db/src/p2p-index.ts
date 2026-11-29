@@ -37,7 +37,7 @@ export async function replacePeerEntries(prisma: PrismaClient, peerId: string, e
   );
 }
 
-/** Titles whose normalized text contains every word. Seeder count is peers who claimed to be seeding recently. */
+/** Titles whose normalized text contains every word. Seeders are peers seeding; listedBy counts every peer who still lists it. */
 export async function searchP2pEntries(prisma: PrismaClient, q: string, type: SearchType): Promise<P2pHit[]> {
   const words = normalizeIndexTitle(q).split(" ").filter((word) => word.length > 0).slice(0, 8);
   if (words.length === 0) return [];
@@ -48,7 +48,7 @@ export async function searchP2pEntries(prisma: PrismaClient, q: string, type: Se
       ...(type === "all" ? {} : { mediaType: type }),
     },
     include: {
-      announcements: { where: { seeding: true, lastSeen: { gt: cutoff } }, select: { peerId: true } },
+      announcements: { where: { lastSeen: { gt: cutoff } }, select: { seeding: true } },
     },
     orderBy: { updatedAt: "desc" },
     take: 200,
@@ -66,7 +66,8 @@ export async function searchP2pEntries(prisma: PrismaClient, q: string, type: Se
     tmdbId: row.tmdbId,
     sizeBytes: Number(row.sizeBytes),
     metadataHash: row.metadataHash,
-    seeders: row.announcements.length,
+    seeders: row.announcements.filter((announcement) => announcement.seeding).length,
+    listedBy: row.announcements.length,
   }));
 }
 

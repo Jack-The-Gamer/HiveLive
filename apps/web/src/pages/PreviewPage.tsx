@@ -1,11 +1,13 @@
 import { ArrowLeft, AudioLines, Check, Film, LibraryBig, LoaderCircle, Users } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import type { PreviewStats, PreviewView } from "@hivelive/shared";
-import { VideoPlayer, type PlayableSource } from "../components/player/VideoPlayer";
+import { UpNext } from "../components/player/UpNext";
+import { VideoPlayer, type PlayableSource, type PlaybackProgress } from "../components/player/VideoPlayer";
 import { FormAlert } from "../components/ui";
 import { usePreview, usePreviewActions } from "../hooks/usePreview";
 import { api } from "../lib/api";
+import { openNextEpisode } from "../lib/play-next";
 import { formatBytes, formatSpeed } from "../lib/format";
 import { usePageTitle } from "../hooks/usePageTitle";
 
@@ -82,7 +84,21 @@ function Preview({ view }: { view: PreviewView }) {
   const { selectFile, keep } = usePreviewActions(view.id);
   const [error, setError] = useState<string | null>(null);
   const [audioIndex, setAudioIndex] = useState<number | null>(null);
+  const [ended, setEnded] = useState(false);
+  const playingNext = useRef(false);
+  const navigate = useNavigate();
   const onError = useCallback((m: string | null) => setError(m), []);
+  const onProgress = useCallback((p: PlaybackProgress) => setEnded(p.ended), []);
+  const playNext = useCallback(() => {
+    const next = view.next;
+    if (!next || playingNext.current) return;
+    playingNext.current = true;
+    void openNextEpisode(next, navigate).catch((err: unknown) => {
+      playingNext.current = false;
+      setEnded(false);
+      setError(err instanceof Error ? err.message : "Couldn't start the next episode.");
+    });
+  }, [view.next, navigate]);
   const playback = view.playback;
   const file = view.files.find((f) => f.index === view.fileIndex) ?? null;
 
@@ -123,8 +139,10 @@ function Preview({ view }: { view: PreviewView }) {
           subtitleOffsetMs={0}
           audioIndex={audioIndex}
           onError={onError}
+          onProgress={onProgress}
           downloaded={view.stats?.done ? undefined : view.stats?.ranges}
           badge={<BufferHealthBadge stats={view.stats} />}
+          overlay={ended && view.next ? <UpNext next={view.next} onPlay={playNext} onCancel={() => setEnded(false)} /> : null}
         />
       ) : (
         <Waiting view={view} />
@@ -225,5 +243,5 @@ export function PreviewPage() {
     );
   }
   if (!data) return <p className="text-sm text-zinc-500">Loading…</p>;
-  return <Preview view={data} />;
+  return <Preview key={data.id} view={data} />;
 }

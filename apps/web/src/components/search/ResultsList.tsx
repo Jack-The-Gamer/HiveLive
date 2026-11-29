@@ -1,6 +1,6 @@
 import { Check, Magnet } from "lucide-react";
-import { useState } from "react";
-import { P2P_INDEX_NAME, type SearchResult } from "@hivelive/shared";
+import { useId, useState } from "react";
+import { groupSearchResults, P2P_INDEX_NAME, type EpisodeGroup, type SearchResult, type SearchSort, type SeasonGroup } from "@hivelive/shared";
 import { useDownloads } from "../../hooks/useDownloads";
 import { usePreviewSupport } from "../../hooks/usePreview";
 import { formatAge, formatBytes } from "../../lib/format";
@@ -31,7 +31,7 @@ function CopyMagnet({ result }: { result: SearchResult }) {
     <button
       type="button"
       onClick={copy}
-      className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+      className="inline-flex size-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
       aria-label={copied ? "Magnet link copied" : `Copy magnet link for ${result.title}`}
       title={copied ? "Copied" : "Copy magnet link"}
     >
@@ -49,85 +49,156 @@ function SourceName({ name }: { name: string }) {
   );
 }
 
-export function ResultsList({ results }: { results: SearchResult[] }) {
+function presence(result: SearchResult): string {
+  const listed = result.listedBy;
+  if (listed != null && listed > result.seeders) return `${result.seeders} seeding · ${listed} have it`;
+  return `${result.seeders} seeding`;
+}
+
+export function ResultsList({ results, sort = "seeders" }: { results: SearchResult[]; sort?: SearchSort }) {
+  const entries = groupSearchResults(results, sort);
   const { data: downloads } = useDownloads();
   const activeHashes = new Set(downloads?.filter((d) => d.status !== "FAILED").map((d) => d.infoHash));
   const isInDownloads = (r: SearchResult) => r.infoHash !== null && activeHashes.has(r.infoHash);
   const canStream = usePreviewSupport().data?.enabled ?? false;
 
   return (
-    <>
-      {/* Desktop table */}
-      {/* table-fixed: the title column takes whatever width the fixed columns leave. */}
-      <table className="hidden w-full table-fixed text-sm md:table">
-        <thead className="text-left text-xs tracking-wide text-zinc-500 uppercase">
-          <tr className="border-b border-zinc-800">
-            <th className="py-2 pr-4 font-medium">Title</th>
-            <th className="w-32 px-4 py-2 font-medium xl:w-44">Source</th>
-            <th className="w-24 px-4 py-2 text-right font-medium">Size</th>
-            <th className="w-24 px-4 py-2 text-right font-medium" title="Seeders / leechers">
-              S / L
-            </th>
-            <th className="w-16 px-4 py-2 text-right font-medium">Age</th>
-            <th className={`${canStream ? "w-60" : "w-44"} py-2 pl-2`} aria-label="Actions" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-zinc-800/70">
-          {results.map((r) => (
-            <tr key={r.id} className="hover:bg-zinc-900/60">
-              <td className="py-2.5 pr-4">
-                <div className="flex min-w-0 items-center gap-2">
-                  <QualityBadge quality={r.quality} />
-                  <span className="line-clamp-2 break-words" title={r.title}>
-                    {r.title}
-                  </span>
-                </div>
-              </td>
-              <td className="px-4 py-2.5 whitespace-nowrap text-zinc-400">
-                <SourceName name={r.indexerName} />
-              </td>
-              <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{formatBytes(r.sizeBytes)}</td>
-              <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">
-                <span className={seederClass(r.seeders)}>{r.seeders}</span>
-                <span className="text-zinc-500"> / {r.leechers}</span>
-              </td>
-              <td className="px-4 py-2.5 text-right whitespace-nowrap text-zinc-400 tabular-nums">{formatAge(r.publishedAt)}</td>
-              <td className="py-1 pl-2">
-                <div className="flex items-center justify-end gap-1">
-                  <CopyMagnet result={r} />
-                  {canStream && <StreamButton result={r} />}
-                  <DownloadButton result={r} inDownloads={isInDownloads(r)} />
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-4">
+      {entries.map((entry) => (
+        <MediaEntryCard
+          key={entry.key}
+          title={entry.title}
+          year={entry.year}
+          versions={entry.versions}
+          seasons={entry.seasons}
+          canStream={canStream}
+          isInDownloads={isInDownloads}
+        />
+      ))}
+    </div>
+  );
+}
 
-      {/* Mobile cards */}
-      <ul className="divide-y divide-zinc-800 md:hidden">
-        {results.map((r) => (
-          <li key={r.id} className="flex gap-2 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm break-words">{r.title}</p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
-                <QualityBadge quality={r.quality} />
-                <span className="tabular-nums">{formatBytes(r.sizeBytes)}</span>
-                <span className="tabular-nums">
-                  <span className={seederClass(r.seeders)}>{r.seeders}</span> seeders
-                </span>
-                <span>{formatAge(r.publishedAt)}</span>
-                <SourceName name={r.indexerName} />
-              </div>
+function MediaEntryCard({
+  title,
+  year,
+  versions,
+  seasons,
+  canStream,
+  isInDownloads,
+}: {
+  title: string;
+  year: number | null;
+  versions: SearchResult[];
+  seasons: SeasonGroup[];
+  canStream: boolean;
+  isInDownloads: (result: SearchResult) => boolean;
+}) {
+  const headingId = useId();
+  const versionCount = versions.length + seasons.reduce((sum, season) => sum + season.episodes.reduce((n, episode) => n + episode.versions.length, 0), 0);
+  return (
+    <article aria-labelledby={headingId} className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/40">
+      <header className="px-4 py-3">
+        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+          {title}
+          {year != null && <span className="ml-2 text-base font-normal text-zinc-400">{year}</span>}
+        </h2>
+        <p className="text-sm text-zinc-400">{entrySummary(seasons, versionCount)}</p>
+      </header>
+      {versions.length > 0 && (
+        <VersionList versions={versions} canStream={canStream} isInDownloads={isInDownloads} />
+      )}
+      {seasons.map((season) => (
+        <SeasonBlock key={season.season} season={season} canStream={canStream} isInDownloads={isInDownloads} />
+      ))}
+    </article>
+  );
+}
+
+function entrySummary(seasons: SeasonGroup[], versionCount: number): string {
+  const versions = `${versionCount} version${versionCount === 1 ? "" : "s"}`;
+  if (seasons.length === 0) return versions;
+  const episodeCount = seasons.reduce(
+    (sum, season) => sum + season.episodes.filter((episode) => episode.episodes.length > 0).length,
+    0,
+  );
+  const seasonLabel = `${seasons.length} season${seasons.length === 1 ? "" : "s"}`;
+  const episodeLabel = episodeCount > 0 ? ` · ${episodeCount} episode${episodeCount === 1 ? "" : "s"}` : "";
+  return `${seasonLabel}${episodeLabel} · ${versions}`;
+}
+
+function SeasonBlock({
+  season,
+  canStream,
+  isInDownloads,
+}: {
+  season: SeasonGroup;
+  canStream: boolean;
+  isInDownloads: (result: SearchResult) => boolean;
+}) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="border-t border-zinc-800/80">
+      <h3 id={headingId} className="px-4 pt-3 text-sm font-semibold tracking-tight text-zinc-200">
+        Season {season.season}
+      </h3>
+      {season.episodes.map((episode) => (
+        <EpisodeBlock key={episode.key} episode={episode} canStream={canStream} isInDownloads={isInDownloads} />
+      ))}
+    </section>
+  );
+}
+
+function EpisodeBlock({
+  episode,
+  canStream,
+  isInDownloads,
+}: {
+  episode: EpisodeGroup;
+  canStream: boolean;
+  isInDownloads: (result: SearchResult) => boolean;
+}) {
+  const headingId = useId();
+  return (
+    <section className="pt-2" aria-labelledby={headingId}>
+      <h4 id={headingId} className="px-4 text-sm font-medium text-zinc-400">
+        {episode.label}
+      </h4>
+      <VersionList versions={episode.versions} canStream={canStream} isInDownloads={isInDownloads} />
+    </section>
+  );
+}
+
+function VersionList({
+  versions,
+  canStream,
+  isInDownloads,
+}: {
+  versions: SearchResult[];
+  canStream: boolean;
+  isInDownloads: (result: SearchResult) => boolean;
+}) {
+  return (
+    <ul className="border-t border-zinc-800/80">
+      {versions.map((result) => (
+        <li key={result.id} className="flex flex-col gap-2 border-t border-zinc-800/70 px-4 py-3 first:border-t-0 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <QualityBadge quality={result.quality} />
+              <span className="tabular-nums text-zinc-300">{formatBytes(result.sizeBytes)}</span>
+              <span className={`tabular-nums ${seederClass(result.seeders)}`}>{presence(result)}</span>
+              {result.publishedAt && <span className="text-zinc-400 tabular-nums">{formatAge(result.publishedAt)}</span>}
+              <SourceName name={result.indexerName} />
             </div>
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              <DownloadButton result={r} inDownloads={isInDownloads(r)} />
-              {canStream && <StreamButton result={r} />}
-              <CopyMagnet result={r} />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </>
+            <p className="mt-1 text-sm break-words text-zinc-400">{result.title}</p>
+          </div>
+          <div className="flex shrink-0 items-center justify-end gap-1">
+            <CopyMagnet result={result} />
+            {canStream && <StreamButton result={result} />}
+            <DownloadButton result={result} inDownloads={isInDownloads(result)} />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

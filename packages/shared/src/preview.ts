@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PlaybackInfo } from "./library.js";
+import type { NextEpisodePlay, PlaybackInfo } from "./library.js";
 import type { PlaybackDecision, PlaybackSupport } from "./playback.js";
 
 /**
@@ -57,6 +57,8 @@ export interface PreviewView {
   directUrl: string | null;
   /** Set once "Add to library" handed the torrent to the download client. */
   downloadId: string | null;
+  /** The next episode auto-play would start, when this torrent is one episode of a show. */
+  next: NextEpisodePlay | null;
 }
 
 export interface PreviewSupport {
@@ -64,7 +66,15 @@ export interface PreviewSupport {
   enabled: boolean;
 }
 
-export const startPreviewSchema = z.object({ resultId: z.string().min(1).max(200) });
+/** A cached search result, or a torrent auto-play chose without a search. */
+export const startPreviewSchema = z.union([
+  z.object({ resultId: z.string().min(1).max(200) }),
+  z.object({
+    title: z.string().min(1).max(500),
+    infoHash: z.string().regex(/^[a-fA-F0-9]{40}$/),
+    sizeBytes: z.number().int().nonnegative(),
+  }),
+]);
 export const previewFileSchema = z.object({ fileIndex: z.number().int().min(0) });
 
 export interface PreviewSettingsView {

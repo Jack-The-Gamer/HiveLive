@@ -107,6 +107,7 @@ function toPublic(r: StoredResult): SearchResult {
     quality: r.quality,
     infoHash: r.infoHash,
     magnetUri: r.magnetUri,
+    listedBy: r.listedBy,
   };
 }
 
